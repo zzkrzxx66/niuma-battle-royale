@@ -1,6 +1,7 @@
 import React, { useSyncExternalStore, useEffect } from 'react';
 import * as bridge from './game/bridge.js';
 import { getG, getState } from './game/core.js';
+import { touch } from './game/input.js';
 import { toggleMuted } from './game/audio.js';
 import GameCanvas from './components/GameCanvas.jsx';
 import Hud from './components/Hud.jsx';
@@ -28,7 +29,7 @@ export default function App() {
       {state === 'paused' && <PauseScreen />}
       {(state === 'dead' || state === 'win') && <EndScreen win={state === 'win'} />}
       <RotateHint />
-      <div id="mute-note">M 静音 · ESC 暂停</div>
+      {!touch.using && state === 'playing' && <div id="mute-note">M 静音 · ESC 暂停</div>}
     </>
   );
 }

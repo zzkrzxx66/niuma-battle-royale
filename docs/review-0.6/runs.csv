@@ -1,0 +1,235 @@
+﻿version,group,mode,months,policy,seed,wpn,state,secs,trans,boss,duelAt,phase,firstZoneWorkers,kills,rank,lv,leg,cause,builds,wave
+0.5.0,hunt,battle,1,orbit,1001,midjourney,dead,91.567,60.029,,,0,,3,17,8,,工位养生Mark,,0
+0.5.0,hunt,battle,1,orbit,1002,wenxin,dead,73.65,60.033,,,0,,0,19,5,,闭环思维Cindy,,0
+0.5.0,hunt,battle,1,orbit,1003,gemini,dead,86.679,60.033,,,0,,1,16,6,,向上管理Vivian,,0
+0.5.0,hunt,battle,1,orbit,1004,qwen,dead,118.858,60.029,,,1,18,5,8,10,,汇报中的Kevin,,0
+0.5.0,hunt,battle,1,orbit,1005,kimi,dead,70.817,60.033,,,0,,0,20,5,,收到勿回Ryan,,0
+0.5.0,hunt,battle,1,orbit,1006,deepseek,dead,77.15,60.033,,,0,,0,20,4,,假装忙碌Leo,,0
+0.5.0,hunt,battle,1,orbit,1007,qwen,dead,128.279,60.033,,,1,16,5,9,8,,赋能专家Jason,,0
+0.5.0,hunt,battle,1,orbit,1008,qwen,dead,85.0,60.033,,,0,,0,20,4,,群里潜水Iris,,0
+0.5.0,hunt,battle,1,orbit,1009,claude,dead,93.458,60.033,,,0,,6,13,8,,团建装嗨Bob,,0
+0.5.0,hunt,battle,1,orbit,1010,copilot,dead,84.646,60.029,,,0,,0,20,6,,卷王之王Alex,,0
+0.5.0,hunt,battle,1,orbit,1011,gemini,dead,77.242,60.033,,,0,,2,17,7,,复盘一下Nancy,,0
+0.5.0,hunt,battle,1,orbit,1012,kimi,dead,80.433,60.033,,,0,,0,20,5,,已读不回Grace,,0
+0.5.0,hunt,battle,1,orbit,1013,wenxin,win,160.55,60.029,130.925,,1,14,16,1,13,,,,0
+0.5.0,hunt,battle,1,orbit,1014,copilot,win,124.692,60.033,87.211,,1,3,18,1,12,,,,0
+0.5.0,hunt,battle,1,orbit,1015,gemini,dead,113.083,60.033,,,1,19,0,14,5,,甩锅侠David,,0
+0.5.0,hunt,battle,1,orbit,1016,midjourney,dead,108.412,60.029,,,1,13,8,9,9,,再改一版的Lucy,,0
+0.5.0,hunt,battle,1,orbit,1017,deepseek,dead,77.8,60.033,,,0,,0,20,5,,再改一版的Lucy,,0
+0.5.0,hunt,battle,1,orbit,1018,claude,dead,77.408,60.033,,,0,,2,18,6,,群里潜水Iris,,0
+0.5.0,hunt,battle,1,orbit,1019,kimi,dead,82.579,60.033,,,0,,1,18,5,,周报缝合Eric,,0
+0.5.0,hunt,battle,1,orbit,1020,chatgpt,win,262.719,60.033,169.14,,3,17,13,1,13,,,,0
+0.5.0,hunt,battle,1,orbit,1021,gemini,dead,93.279,60.033,,,0,,1,18,5,,寻找抓手Mike,,0
+0.5.0,hunt,battle,1,orbit,1022,midjourney,dead,93.779,60.029,,,0,,4,16,9,,KPI焦虑Karen,,0
+0.5.0,hunt,battle,1,orbit,1023,glm,dead,129.792,60.029,,,1,16,14,4,12,,咖啡续命Joe,,0
+0.5.0,hunt,battle,1,orbit,1024,claude,dead,90.321,60.033,,,0,,3,16,7,,KPI焦虑Karen,,0
+0.5.0,hunt,battle,1,hunt,1001,midjourney,win,161.246,60.029,114.687,,1,11,18,1,13,pie_feast,,,0
+0.5.0,hunt,battle,1,hunt,1002,wenxin,dead,83.921,60.029,,,0,,6,13,9,pie_feast,会后再说Linda,,0
+0.5.0,hunt,battle,1,hunt,1003,gemini,dead,95.033,50.396,75.9,,1,2,17,2,12,infinite_ctx,老板,,0
+0.5.0,hunt,battle,1,hunt,1004,qwen,dead,75.167,60.029,,,0,,3,17,9,open_source,甩锅侠David,,0
+0.5.0,hunt,battle,1,hunt,1005,kimi,dead,98.167,56.779,88.929,,1,3,14,2,12,infinite_ctx,老板,,0
+0.5.0,hunt,battle,1,hunt,1006,deepseek,dead,68.375,60.029,,,0,,1,19,6,open_source,汇报中的Kevin,,0
+0.5.0,hunt,battle,1,hunt,1007,qwen,dead,83.0,60.029,,,0,,7,13,9,open_source,向上管理Vivian,,0
+0.5.0,hunt,battle,1,hunt,1008,qwen,dead,82.333,60.029,,,0,,3,15,8,open_source,周报缝合Eric,,0
+0.5.0,hunt,battle,1,hunt,1009,claude,dead,88.917,60.033,,,0,,4,15,8,tenx,寻找抓手Mike,,0
+0.5.0,hunt,battle,1,hunt,1010,copilot,win,161.367,60.029,119.417,,1,7,18,1,13,tenx,,,0
+0.5.0,hunt,battle,1,hunt,1011,gemini,dead,82.296,53.779,79.283,,0,,16,3,11,infinite_ctx,老板,,0
+0.5.0,hunt,battle,1,hunt,1012,kimi,dead,73.283,54.679,,,0,,7,12,9,infinite_ctx,PPT战神Steve,,0
+0.5.0,hunt,battle,1,hunt,1013,wenxin,dead,85.033,60.029,,,0,,11,8,10,pie_feast,拉通一下的Amy,,0
+0.5.0,hunt,battle,1,hunt,1014,copilot,win,177.938,60.029,112.621,,2,7,17,1,14,tenx,,,0
+0.5.0,hunt,battle,1,hunt,1015,gemini,dead,101.821,49.429,76.333,,1,2,17,2,11,infinite_ctx,老板,,0
+0.5.0,hunt,battle,1,hunt,1016,midjourney,win,146.646,60.029,109.692,,1,8,19,1,13,pie_feast,,,0
+0.5.0,hunt,battle,1,hunt,1017,deepseek,win,194.038,60.033,117.521,,2,10,16,1,13,agi,,,0
+0.5.0,hunt,battle,1,hunt,1018,claude,dead,162.338,60.033,128.962,,2,15,14,1,12,tenx,老板,,0
+0.5.0,hunt,battle,1,hunt,1019,kimi,dead,97.133,60.029,91.037,,1,3,15,3,12,infinite_ctx,躺平失败Simon,,0
+0.5.0,hunt,battle,1,hunt,1020,chatgpt,win,136.217,60.029,115.108,,1,6,19,1,14,agi,,,0
+0.5.0,hunt,battle,1,hunt,1021,gemini,dead,87.933,55.279,,,0,,15,5,11,infinite_ctx,汇报中的Kevin,,0
+0.5.0,hunt,battle,1,hunt,1022,midjourney,win,156.833,60.029,108.371,,1,11,17,1,13,multi_modal,,,0
+0.5.0,hunt,battle,1,hunt,1023,glm,win,146.517,60.029,100.804,,1,6,18,1,15,mouthpiece,,,0
+0.5.0,hunt,battle,1,hunt,1024,claude,win,136.663,60.029,109.817,,1,11,18,1,13,tenx,,,0
+0.6.0,hunt,battle,1,orbit,1001,midjourney,dead,304.929,60.029,249.154,249.154,3,20,16,1,13,,老板,risk rush sprint guard,0
+0.6.0,hunt,battle,1,orbit,1002,wenxin,win,315.079,60.033,244.779,244.779,3,20,16,1,13,,,risk guard rush,0
+0.6.0,hunt,battle,1,orbit,1003,gemini,dead,112.25,60.033,,,1,20,0,20,4,,闭环思维Cindy,risk,0
+0.6.0,hunt,battle,1,orbit,1004,qwen,dead,148.521,60.029,,,1,20,2,18,7,,秒赞领导Emma,risk,0
+0.6.0,hunt,battle,1,orbit,1005,kimi,dead,79.212,60.029,,,0,,0,20,6,,闭环思维Cindy,risk auto,0
+0.6.0,hunt,battle,1,orbit,1006,deepseek,win,374.208,60.033,286.558,286.558,3,20,10,1,13,,,risk guard,0
+0.6.0,hunt,battle,1,orbit,1007,qwen,win,431.429,60.033,293.688,293.688,3,20,9,1,13,,,risk guard auto,0
+0.6.0,hunt,battle,1,orbit,1008,qwen,dead,368.721,60.033,275.996,275.996,3,20,9,1,11,,老板,guard auto,0
+0.6.0,hunt,battle,1,orbit,1009,claude,dead,204.421,60.033,,,2,20,16,3,13,,群里潜水Iris,wealth sprint risk guard,0
+0.6.0,hunt,battle,1,orbit,1010,copilot,win,316.129,60.029,281.479,281.479,3,20,8,1,12,,,rush guard risk auto,0
+0.6.0,hunt,battle,1,orbit,1011,gemini,win,334.858,60.033,276.867,276.867,3,20,12,1,13,,,sprint risk guard,0
+0.6.0,hunt,battle,1,orbit,1012,kimi,dead,134.617,60.033,,,1,20,0,20,5,,再改一版的Lucy,guard,0
+0.6.0,hunt,battle,1,orbit,1013,wenxin,dead,295.317,60.029,259.629,259.629,3,20,16,1,13,pie_feast,老板,risk guard auto,0
+0.6.0,hunt,battle,1,orbit,1014,copilot,win,320.013,60.029,265.354,265.354,3,20,15,1,14,tenx,,risk rush guard wealth,0
+0.6.0,hunt,battle,1,orbit,1015,gemini,dead,177.475,60.033,,,2,20,2,18,7,,带薪如厕Bruce,auto,0
+0.6.0,hunt,battle,1,orbit,1016,midjourney,win,348.879,60.029,280.054,280.054,3,20,16,1,14,pie_feast,,guard risk auto,0
+0.6.0,hunt,battle,1,orbit,1017,deepseek,win,315.233,60.033,262.492,262.492,3,20,13,1,13,,,risk auto rush,0
+0.6.0,hunt,battle,1,orbit,1018,claude,dead,155.367,60.033,,,1,19,8,10,9,,卷王之王Alex,rush risk,0
+0.6.0,hunt,battle,1,orbit,1019,kimi,dead,357.742,60.033,258.983,258.983,3,20,16,1,13,,老板,risk rush,0
+0.6.0,hunt,battle,1,orbit,1020,chatgpt,win,375.696,60.033,267.529,267.529,3,20,14,1,15,,,risk wealth rush guard,0
+0.6.0,hunt,battle,1,orbit,1021,gemini,dead,129.283,60.033,,,1,20,0,20,5,,画饼充饥Frank,auto rush,0
+0.6.0,hunt,battle,1,orbit,1022,midjourney,dead,282.992,60.029,,,3,20,9,3,12,pie_feast,汇报中的Kevin,risk auto,0
+0.6.0,hunt,battle,1,orbit,1023,glm,dead,188.442,60.029,,,2,20,9,10,11,,收到勿回Ryan,risk auto,0
+0.6.0,hunt,battle,1,orbit,1024,claude,win,291.746,60.033,245.921,245.921,3,20,16,1,13,,,sprint auto risk rush,0
+0.6.0,hunt,battle,1,hunt,1001,midjourney,win,318.805,60.029,267.838,267.838,3,20,12,1,14,pie_feast,,guard risk sprint,0
+0.6.0,hunt,battle,1,hunt,1002,wenxin,win,298.521,60.029,258.233,258.233,3,18,18,1,17,pie_feast,,wealth auto risk guard rush,0
+0.6.0,hunt,battle,1,hunt,1003,gemini,dead,184.121,53.779,148.288,148.288,1,18,17,1,13,infinite_ctx,老板,auto wealth rush,0
+0.6.0,hunt,battle,1,hunt,1004,qwen,win,279.819,55.146,212.694,212.694,2,20,17,1,14,open_source,,risk auto,0
+0.6.0,hunt,battle,1,hunt,1005,kimi,dead,212.3,54.979,171.233,171.233,2,19,18,1,13,infinite_ctx,老板,risk auto guard,0
+0.6.0,hunt,battle,1,hunt,1006,deepseek,dead,182.213,60.033,,,2,20,9,8,10,open_source,复盘一下Nancy,risk sprint,0
+0.6.0,hunt,battle,1,hunt,1007,qwen,win,383.512,60.029,248.821,248.821,3,20,16,1,14,open_source,,risk auto sprint guard,0
+0.6.0,hunt,battle,1,hunt,1008,qwen,win,352.594,60.029,233.336,233.336,2,20,16,1,16,open_source,,guard wealth rush sprint risk,0
+0.6.0,hunt,battle,1,hunt,1009,claude,dead,353.915,60.033,262.307,262.307,3,20,15,1,13,tenx,老板,risk sprint auto guard,0
+0.6.0,hunt,battle,1,hunt,1010,copilot,dead,157.771,60.029,,,1,20,1,19,8,tenx,赋能专家Jason,rush auto,0
+0.6.0,hunt,battle,1,hunt,1011,gemini,dead,151.52,53.562,138.433,138.433,1,17,18,1,12,infinite_ctx,老板,risk rush,0
+0.6.0,hunt,battle,1,hunt,1012,kimi,win,152.271,46.346,132.712,132.712,1,18,19,1,14,infinite_ctx,,risk sprint wealth rush,0
+0.6.0,hunt,battle,1,hunt,1013,wenxin,win,276.704,60.029,239.95,239.95,3,20,18,1,14,pie_feast,,risk guard sprint auto,0
+0.6.0,hunt,battle,1,hunt,1014,copilot,win,320.946,60.029,261.021,261.021,3,20,13,1,13,tenx,,rush guard sprint risk,0
+0.6.0,hunt,battle,1,hunt,1015,gemini,dead,116.329,53.779,,,1,17,4,15,9,infinite_ctx,甩锅侠David,auto risk,0
+0.6.0,hunt,battle,1,hunt,1016,midjourney,win,336.758,60.029,261.475,261.475,3,20,13,1,13,multi_modal,,risk rush guard,0
+0.6.0,hunt,battle,1,hunt,1017,deepseek,win,328.467,60.029,255.929,255.929,3,20,15,1,13,agi,,risk guard sprint,0
+0.6.0,hunt,battle,1,hunt,1018,claude,dead,242.088,60.033,,,3,20,6,8,10,tenx,咖啡续命Joe,risk auto guard,0
+0.6.0,hunt,battle,1,hunt,1019,kimi,win,250.938,55.429,190.413,190.413,2,20,18,1,14,infinite_ctx,,sprint guard rush,0
+0.6.0,hunt,battle,1,hunt,1020,chatgpt,dead,207.171,60.033,,,2,20,5,10,9,agi,已读不回Grace,risk,0
+0.6.0,hunt,battle,1,hunt,1021,gemini,win,208.867,53.779,172.833,172.833,2,18,18,1,13,infinite_ctx,,sprint risk rush,0
+0.6.0,hunt,battle,1,hunt,1022,midjourney,win,282.121,60.029,213.775,213.775,2,20,17,1,14,pie_feast,,risk guard auto,0
+0.6.0,hunt,battle,1,hunt,1023,glm,win,315.158,60.029,257.642,257.642,3,18,16,1,14,mouthpiece,,risk auto guard wealth,0
+0.6.0,hunt,battle,1,hunt,1024,claude,win,341.721,60.029,277.613,277.613,3,20,12,1,13,tenx,,guard risk rush,0
+0.6.0,hunt,battle,3,orbit,1001,midjourney,win,493.871,210.063,436.479,436.479,3,20,11,1,16,,,risk guard rush,0
+0.6.0,hunt,battle,3,orbit,1002,wenxin,win,472.417,204.596,418.004,418.004,3,20,16,1,17,pie_feast,,risk auto,0
+0.6.0,hunt,battle,3,orbit,1003,gemini,win,456.442,210.058,418.775,418.775,3,20,13,1,16,infinite_ctx,,guard rush risk,0
+0.6.0,hunt,battle,3,orbit,1004,qwen,dead,396.162,210.063,,,3,20,11,5,15,,KPI焦虑Karen,guard auto rush risk,0
+0.6.0,hunt,battle,3,orbit,1005,kimi,dead,251.9,210.054,,,1,19,1,19,15,,汇报中的Kevin,risk auto wealth,0
+0.6.0,hunt,battle,3,orbit,1006,deepseek,dead,411.304,210.067,,,3,20,2,7,13,,寻找抓手Mike,guard auto risk,0
+0.6.0,hunt,battle,3,orbit,1007,qwen,win,486.258,210.067,412.404,412.404,3,20,15,1,16,,,risk auto sprint,0
+0.6.0,hunt,battle,3,orbit,1008,qwen,win,642.067,210.067,441.642,441.642,3,20,5,1,14,,,guard sprint risk,0
+0.6.0,hunt,battle,3,orbit,1009,claude,win,478.204,210.063,401.521,401.521,3,20,13,1,18,,,wealth rush auto sprint risk,0
+0.6.0,hunt,battle,3,orbit,1010,copilot,win,472.825,210.063,429.092,429.092,3,20,13,1,16,,,rush guard risk auto,0
+0.6.0,hunt,battle,3,orbit,1011,gemini,win,453.525,210.063,406.162,406.162,3,20,12,1,16,infinite_ctx,,sprint guard risk wealth rush,0
+0.6.0,hunt,battle,3,orbit,1012,kimi,win,350.021,210.063,323.396,323.396,2,19,18,1,16,infinite_ctx,,guard risk rush,0
+0.6.0,hunt,battle,3,orbit,1013,wenxin,win,514.883,210.063,418.425,418.425,3,20,12,1,17,,,guard risk rush,0
+0.6.0,hunt,battle,3,orbit,1014,copilot,win,441.804,210.058,408.921,408.921,3,20,13,1,16,tenx,,risk rush guard auto,0
+0.6.0,hunt,battle,3,orbit,1015,gemini,win,536.077,210.067,433.902,433.902,3,20,12,1,15,,,auto risk guard rush sprint,0
+0.6.0,hunt,battle,3,orbit,1016,midjourney,dead,397.292,210.063,,,3,20,1,15,13,,对齐颗粒度Tony,guard risk,0
+0.6.0,hunt,battle,3,orbit,1017,deepseek,dead,539.062,210.067,468.625,468.625,4,20,12,1,15,,HR·Vicky,risk guard auto rush,0
+0.6.0,hunt,battle,3,orbit,1018,claude,win,547.087,210.067,412.762,412.762,3,20,14,1,16,,,risk guard sprint,0
+0.6.0,hunt,battle,3,orbit,1019,kimi,win,466.692,210.067,414.85,414.85,3,20,16,1,16,,,risk rush,0
+0.6.0,hunt,battle,3,orbit,1020,chatgpt,dead,298.525,210.063,,,1,20,1,19,14,,对齐颗粒度Tony,risk auto wealth,0
+0.6.0,hunt,battle,3,orbit,1021,gemini,dead,294.479,210.067,,,1,20,1,19,12,,群里潜水Iris,auto sprint risk,0
+0.6.0,hunt,battle,3,orbit,1022,midjourney,win,522.821,210.063,434.354,434.354,3,20,5,1,16,,,risk guard auto wealth,0
+0.6.0,hunt,battle,3,orbit,1023,glm,win,534.562,210.063,408.775,408.775,3,20,10,1,17,,,rush sprint guard wealth,0
+0.6.0,hunt,battle,3,orbit,1024,claude,win,485.087,210.063,414.05,414.05,3,20,19,1,17,,,guard risk wealth sprint rush,0
+0.6.0,hunt,battle,3,hunt,1001,midjourney,win,462.517,210.058,425.442,425.442,3,20,10,1,16,pie_feast,,guard risk rush auto,0
+0.6.0,hunt,battle,3,hunt,1002,wenxin,dead,357.708,210.058,,,2,20,4,14,17,pie_feast,会后再说Linda,wealth guard auto,0
+0.6.0,hunt,battle,3,hunt,1003,gemini,win,450.262,203.804,395.004,395.004,3,20,17,1,20,infinite_ctx,,auto wealth risk guard,0
+0.6.0,hunt,battle,3,hunt,1004,qwen,win,498.107,205.175,381.844,381.844,2,20,15,1,17,open_source,,risk guard,0
+0.6.0,hunt,battle,3,hunt,1005,kimi,win,423.133,205.004,381.5,381.5,2,19,18,1,18,infinite_ctx,,risk guard rush auto,0
+0.6.0,hunt,battle,3,hunt,1006,deepseek,win,504.775,210.067,414.592,414.592,3,19,12,1,17,open_source,,risk guard auto sprint,0
+0.6.0,hunt,battle,3,hunt,1007,qwen,win,484.525,210.063,415.317,415.317,3,20,14,1,18,open_source,,guard wealth risk rush auto,0
+0.6.0,hunt,battle,3,hunt,1008,qwen,win,466.354,210.058,407.979,407.979,3,20,11,1,18,open_source,,guard wealth auto sprint rush,0
+0.6.0,hunt,battle,3,hunt,1009,claude,win,539.929,210.063,437.321,437.321,3,20,13,1,16,tenx,,risk guard auto,0
+0.6.0,hunt,battle,3,hunt,1010,copilot,dead,354.917,210.063,,,2,20,7,12,15,tenx,周报缝合Eric,rush sprint risk auto,0
+0.6.0,hunt,battle,3,hunt,1011,gemini,dead,423.321,201.158,383.687,383.687,3,19,15,1,18,infinite_ctx,老板,risk rush wealth auto guard,0
+0.6.0,hunt,battle,3,hunt,1012,kimi,dead,312.188,183.954,287.229,287.229,2,18,19,1,18,infinite_ctx,老板,risk sprint wealth guard rush,0
+0.6.0,hunt,battle,3,hunt,1013,wenxin,win,463.608,210.058,423.221,423.221,3,20,13,1,17,pie_feast,,risk sprint auto guard,0
+0.6.0,hunt,battle,3,hunt,1014,copilot,win,500.708,210.058,429.904,429.904,3,20,13,1,17,tenx,,rush sprint guard risk auto,0
+0.6.0,hunt,battle,3,hunt,1015,gemini,dead,443.737,203.808,389.158,389.158,3,20,16,1,17,infinite_ctx,老板,auto risk guard,0
+0.6.0,hunt,battle,3,hunt,1016,midjourney,win,526.708,210.058,424.717,424.717,3,20,13,1,16,multi_modal,,risk auto sprint guard,0
+0.6.0,hunt,battle,3,hunt,1017,deepseek,win,485.762,210.054,404.912,404.912,3,20,14,1,18,agi,,risk rush guard sprint,0
+0.6.0,hunt,battle,3,hunt,1018,claude,win,504.862,210.067,437.167,437.167,3,20,12,1,16,tenx,,risk guard sprint rush,0
+0.6.0,hunt,battle,3,hunt,1019,kimi,win,401.396,205.458,353.113,353.113,2,20,16,1,17,infinite_ctx,,sprint risk guard rush,0
+0.6.0,hunt,battle,3,hunt,1020,chatgpt,win,469.371,210.063,408.579,408.579,3,20,11,1,18,agi,,risk auto sprint wealth,0
+0.6.0,hunt,battle,3,hunt,1021,gemini,win,361.292,196.004,317.675,317.675,2,20,17,1,17,infinite_ctx,,sprint risk rush,0
+0.6.0,hunt,battle,3,hunt,1022,midjourney,win,473.929,210.054,413.017,413.017,3,20,15,1,17,pie_feast,,risk guard auto,0
+0.6.0,hunt,battle,3,hunt,1023,glm,win,433.258,210.058,396.2,396.2,3,19,18,1,17,mouthpiece,,risk auto rush guard,0
+0.6.0,hunt,battle,3,hunt,1024,claude,dead,482.675,210.058,419.0,419.0,3,20,8,1,15,tenx,老板,guard risk,0
+0.6.0,main,battle,3,orbit,1001,midjourney,win,493.871,210.063,436.479,436.479,3,20,11,1,16,,,risk guard rush,0
+0.6.0,main,battle,3,orbit,1002,wenxin,win,472.417,204.596,418.004,418.004,3,20,16,1,17,pie_feast,,risk auto,0
+0.6.0,main,battle,3,orbit,1003,gemini,win,456.442,210.058,418.775,418.775,3,20,13,1,16,infinite_ctx,,guard rush risk,0
+0.6.0,main,battle,3,orbit,1004,qwen,dead,396.162,210.063,,,3,20,11,5,15,,KPI焦虑Karen,guard auto rush risk,0
+0.6.0,main,battle,3,orbit,1005,kimi,dead,251.9,210.054,,,1,19,1,19,15,,汇报中的Kevin,risk auto wealth,0
+0.6.0,main,battle,3,orbit,1006,deepseek,dead,411.304,210.067,,,3,20,2,7,13,,寻找抓手Mike,guard auto risk,0
+0.6.0,main,battle,3,orbit,1007,qwen,win,486.258,210.067,412.404,412.404,3,20,15,1,16,,,risk auto sprint,0
+0.6.0,main,battle,3,orbit,1008,qwen,win,642.067,210.067,441.642,441.642,3,20,5,1,14,,,guard sprint risk,0
+0.6.0,main,battle,3,orbit,1009,claude,win,417.437,210.063,385.287,385.287,2,19,16,1,17,,,wealth rush guard auto,0
+0.6.0,main,battle,3,orbit,1010,copilot,win,454.246,210.063,422.825,422.825,3,20,15,1,16,,,rush guard risk sprint,0
+0.6.0,main,battle,3,orbit,1011,gemini,dead,428.796,210.063,392.612,392.612,3,20,13,1,16,infinite_ctx,老板,guard risk auto,0
+0.6.0,main,battle,3,orbit,1012,kimi,win,350.021,210.063,323.396,323.396,2,19,18,1,16,infinite_ctx,,guard risk rush,0
+0.6.0,main,battle,3,orbit,1013,wenxin,win,516.733,210.063,438.592,438.592,3,20,7,1,15,pie_feast,,guard risk auto,0
+0.6.0,main,battle,3,orbit,1014,copilot,win,441.804,210.058,408.921,408.921,3,20,13,1,16,tenx,,risk rush guard auto,0
+0.6.0,main,battle,3,orbit,1015,gemini,win,536.077,210.067,433.902,433.902,3,20,12,1,15,,,auto risk guard rush sprint,0
+0.6.0,main,battle,3,orbit,1016,midjourney,dead,397.292,210.063,,,3,20,1,15,13,,对齐颗粒度Tony,guard risk,0
+0.6.0,main,battle,3,orbit,1017,deepseek,dead,539.062,210.067,468.625,468.625,4,20,12,1,15,,HR·Vicky,risk guard auto rush,0
+0.6.0,main,battle,3,orbit,1018,claude,win,547.087,210.067,412.762,412.762,3,20,14,1,16,,,risk guard sprint,0
+0.6.0,main,battle,3,orbit,1019,kimi,win,466.692,210.067,414.85,414.85,3,20,16,1,16,,,risk rush,0
+0.6.0,main,battle,3,orbit,1020,chatgpt,dead,298.525,210.063,,,1,20,1,19,14,,对齐颗粒度Tony,risk auto wealth,0
+0.6.0,main,battle,3,orbit,1021,gemini,dead,294.479,210.067,,,1,20,1,19,12,,群里潜水Iris,auto sprint risk,0
+0.6.0,main,battle,3,orbit,1022,midjourney,win,522.821,210.063,434.354,434.354,3,20,5,1,16,,,risk guard auto wealth,0
+0.6.0,main,battle,3,orbit,1023,glm,win,534.562,210.063,408.775,408.775,3,20,10,1,17,,,rush sprint guard wealth,0
+0.6.0,main,battle,3,orbit,1024,claude,win,485.087,210.063,414.05,414.05,3,20,19,1,17,,,guard risk wealth sprint rush,0
+0.6.0,main,battle,3,idle,1001,midjourney,dead,407.079,210.058,,,3,20,7,7,15,,裁员红线,auto guard rush risk,0
+0.6.0,main,battle,3,idle,1002,wenxin,dead,306.65,210.058,,,1,20,2,17,14,,工位养生Mark,rush risk,0
+0.6.0,main,battle,3,idle,1003,gemini,dead,45.267,,,,0,,0,,3,,钓鱼邮件,guard,0
+0.6.0,main,battle,3,idle,1004,qwen,dead,228.329,210.063,,,0,,0,20,14,,群里潜水Iris,guard auto wealth risk,0
+0.6.0,main,battle,3,idle,1005,kimi,dead,431.446,210.058,,,3,20,6,3,16,,裁员红线,guard wealth risk,0
+0.6.0,main,battle,3,idle,1006,deepseek,dead,322.017,210.067,,,2,19,2,18,14,,画饼充饥Frank,auto guard rush,0
+0.6.0,main,battle,3,idle,1007,qwen,dead,296.096,210.063,,,1,20,0,20,12,,闭环思维Cindy,auto guard,0
+0.6.0,main,battle,3,idle,1008,qwen,dead,387.675,210.063,,,2,20,0,14,14,,卷王之王Alex,auto guard risk,0
+0.6.0,main,battle,3,idle,1009,claude,dead,40.467,,,,0,,0,,3,,重复造轮子任务,,0
+0.6.0,main,battle,3,idle,1010,copilot,dead,48.8,,,,0,,0,,4,,未读邮件,,0
+0.6.0,main,battle,3,idle,1011,gemini,dead,256.092,210.063,,,1,20,1,19,12,,全员艾特Zoe,auto risk,0
+0.6.0,main,battle,3,idle,1012,kimi,dead,401.171,210.058,,,3,20,5,6,15,,裁员红线,guard risk rush,0
+0.6.0,main,battle,3,idle,1013,wenxin,dead,405.037,210.058,,,3,20,8,9,15,,裁员红线,rush risk guard,0
+0.6.0,main,battle,3,idle,1014,copilot,dead,468.325,205.408,426.142,426.142,3,20,13,1,16,,裁员红线,auto guard risk rush,0
+0.6.0,main,battle,3,idle,1015,gemini,dead,325.925,210.058,,,2,20,0,20,13,,假装忙碌Leo,risk auto guard,0
+0.6.0,main,battle,3,idle,1016,midjourney,dead,416.754,210.058,,,3,20,8,5,15,,拉通一下的Amy,risk auto guard,0
+0.6.0,main,battle,3,idle,1017,deepseek,dead,37.667,,,,0,,0,,2,,抄送轰炸,,0
+0.6.0,main,battle,3,idle,1018,claude,dead,54.45,,,,0,,0,,4,,会议发起人,risk,0
+0.6.0,main,battle,3,idle,1019,kimi,dead,395.058,210.067,,,3,20,6,5,14,,裁员红线,guard risk auto,0
+0.6.0,main,battle,3,idle,1020,chatgpt,dead,470.562,210.063,,,4,20,3,2,14,,裁员红线,guard auto,0
+0.6.0,main,battle,3,idle,1021,gemini,dead,362.129,210.063,,,2,20,3,15,14,,裁员红线,risk guard auto,0
+0.6.0,main,battle,3,idle,1022,midjourney,dead,444.612,210.063,,,3,20,0,8,13,,裁员红线,guard risk auto,0
+0.6.0,main,battle,3,idle,1023,glm,dead,425.167,210.058,,,3,20,10,3,15,,裁员红线,auto risk guard,0
+0.6.0,main,battle,3,idle,1024,claude,dead,330.25,210.063,,,2,19,3,12,14,,汇报中的Kevin,guard risk,0
+0.6.0,main,battle,0,orbit,1001,midjourney,dead,117.912,0.017,,,2,20,1,19,6,,躺平失败Simon,,0
+0.6.0,main,battle,0,orbit,1002,wenxin,dead,136.429,0.017,,,2,20,1,17,4,,秒赞领导Emma,auto,0
+0.6.0,main,battle,0,orbit,1003,gemini,dead,85.45,0.017,,,1,20,0,20,3,,提示注入者,,0
+0.6.0,main,battle,0,orbit,1004,qwen,dead,121.55,0.017,,,2,20,0,20,4,,群里潜水Iris,,0
+0.6.0,main,battle,0,orbit,1005,kimi,win,244.492,0.017,179.567,179.567,3,20,18,1,13,infinite_ctx,,sprint guard risk,0
+0.6.0,main,battle,0,orbit,1006,deepseek,dead,100.267,0.017,,,1,20,0,20,2,,对齐颗粒度Tony,,0
+0.6.0,main,battle,0,orbit,1007,qwen,dead,115.633,0.017,,,2,20,0,19,4,,对齐守卫,rush,0
+0.6.0,main,battle,0,orbit,1008,qwen,dead,169.129,0.017,,,2,20,8,6,8,,五点想跑Sam,rush risk guard,0
+0.6.0,main,battle,0,orbit,1009,claude,win,267.088,0.017,198.067,198.067,3,20,16,1,12,,,auto risk guard,0
+0.6.0,main,battle,0,orbit,1010,copilot,dead,143.892,0.017,,,2,20,2,18,5,,五点想跑Sam,auto,0
+0.6.0,main,battle,0,orbit,1011,gemini,dead,129.65,0.017,,,2,20,0,20,4,,摸鱼大师Peter,risk,0
+0.6.0,main,battle,0,orbit,1012,kimi,win,199.386,0.017,163.903,163.903,2,20,15,1,12,infinite_ctx,,risk rush guard auto,0
+0.6.0,main,battle,2,orbit,1001,midjourney,dead,427.133,130.046,369.308,369.308,3,20,8,1,13,,老板,risk guard,0
+0.6.0,main,battle,2,orbit,1002,wenxin,win,346.35,130.05,313.663,313.663,3,20,15,1,15,pie_feast,,risk auto,0
+0.6.0,main,battle,2,orbit,1003,gemini,dead,309.525,130.046,288.483,288.483,2,20,17,1,14,infinite_ctx,老板,guard rush risk,0
+0.6.0,main,battle,2,orbit,1004,qwen,dead,402.792,130.046,333.125,333.125,3,20,12,1,15,,老板,guard auto rush wealth,0
+0.6.0,main,battle,2,orbit,1005,kimi,dead,155.221,130.042,,,0,,1,19,11,,带薪如厕Bruce,risk auto,0
+0.6.0,main,battle,2,orbit,1006,deepseek,win,408.854,130.05,345.429,345.429,3,20,13,1,16,open_source,,guard auto risk rush,0
+0.6.0,main,battle,2,orbit,1007,qwen,win,416.111,130.05,328.819,328.819,3,20,16,1,15,,,risk auto,0
+0.6.0,main,battle,2,orbit,1008,qwen,win,630.742,130.05,405.196,405.196,4,20,6,1,14,,,guard sprint,0
+0.6.0,main,battle,2,orbit,1009,claude,win,371.325,130.05,318.913,318.913,3,20,13,1,15,,,wealth risk guard,0
+0.6.0,main,battle,2,orbit,1010,copilot,win,359.046,130.046,333.988,333.988,3,20,16,1,15,,,rush guard risk,0
+0.6.0,main,battle,2,orbit,1011,gemini,dead,322.221,130.046,,,3,20,4,7,12,,全员艾特Zoe,guard risk auto,0
+0.6.0,main,battle,2,orbit,1012,kimi,win,361.142,130.05,322.525,322.525,3,20,17,1,16,,,guard risk rush wealth,0
+0.6.0,main,endless,0,orbit,1001,midjourney,playing,540.004,,,,0,,752,0,26,multi_modal,,auto rush wealth risk sprint guard,22
+0.6.0,main,endless,0,orbit,1002,wenxin,playing,540.008,,,,0,,817,0,23,,,risk rush sprint guard,23
+0.6.0,main,endless,0,orbit,1003,gemini,dead,232.4,,,,0,,158,,13,,需求变更单,guard risk rush,9
+0.6.0,main,endless,0,orbit,1004,qwen,playing,540.017,,,,0,,812,0,25,open_source,,wealth rush risk sprint guard,23
+0.6.0,main,endless,0,orbit,1005,kimi,dead,487.437,,,,0,,623,,23,infinite_ctx,部门合并风暴,guard risk auto wealth,20
+0.6.0,main,endless,0,orbit,1006,deepseek,playing,540.004,,,,0,,903,0,25,open_source,,auto risk guard rush wealth,23
+0.6.0,main,endless,0,orbit,1007,qwen,dead,274.121,,,,0,,318,,18,,已读不回·终极形态,guard risk sprint,10
+0.6.0,main,endless,0,orbit,1008,qwen,playing,540.012,,,,0,,953,0,27,open_source,,risk wealth rush sprint guard,23
+0.6.0,main,endless,0,orbit,1009,claude,dead,215.208,,,,0,,246,,16,,已读不回·终极形态,risk guard,8
+0.6.0,main,endless,0,orbit,1010,copilot,playing,540.012,,,,0,,897,0,26,tenx,,auto risk rush sprint wealth guard,23
+0.6.0,main,endless,0,orbit,1011,gemini,playing,540.008,,,,0,,729,0,25,,,risk wealth guard sprint,22
+0.6.0,main,endless,0,orbit,1012,kimi,dead,308.363,,,,0,,422,,19,infinite_ctx,PPT大师·觉醒,auto rush guard risk,12
+0.6.0,main,battle,6,orbit,1001,midjourney,win,770.708,510.108,714.417,714.417,3,20,11,1,18,pie_feast,,risk guard rush,0
+0.6.0,main,battle,6,orbit,1002,wenxin,win,740.919,504.642,699.402,699.402,3,20,16,1,21,,,risk rush guard sprint auto,0
+0.6.0,main,battle,6,orbit,1003,gemini,dead,636.454,510.104,,,2,20,0,17,18,,团建装嗨Bob,guard rush risk,0
+0.6.0,main,battle,6,orbit,1004,qwen,dead,635.533,510.104,,,2,20,0,16,18,price_war,PPT战神Steve,guard auto rush risk,0
+0.6.0,main,battle,6,orbit,1005,kimi,dead,351.467,,,,0,,0,,18,,已读不回·终极形态,risk auto wealth,0
+0.6.0,main,battle,6,orbit,1006,deepseek,win,804.046,510.112,720.696,720.696,3,20,9,1,18,agi,,guard auto risk wealth sprint,0

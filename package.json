@@ -1,12 +1,13 @@
 {
   "name": "niuma-battle-royale",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.6.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node scripts/check-content-policy.mjs && node scripts/test-game.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.4.1",
@@ -18,6 +19,7 @@
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.3.4",
+    "playwright-core": "1.58.2",
     "vite": "^6.0.5"
   }
 }

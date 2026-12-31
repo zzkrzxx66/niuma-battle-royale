@@ -17,7 +17,7 @@ export const SKILLS = [
     tag: '简历包装一层，血条厚一截。', apply: m => m.levelHp += 10 },
   { id: 'fubao_996', name: '996福报', max: 2, eff: '射速 +25%，最大HP -10',
     tag: '产出上去了，身体垮掉了。', apply: m => { m.fireRate *= 1.25; m.maxHpAdd -= 10; } },
-  { id: 'huabing', name: '画饼充饥', max: 2, eff: '击杀回复 10 HP',
+  { id: 'huabing', name: '画饼充饥', max: 2, eff: '击杀回复 10 HP，琐事回复 3 HP',
     tag: '把对手做成饼，是真回血。', apply: m => m.killHeal += 10 },
   { id: 'early_leave', name: '提前下班', max: 2, eff: '解锁 Shift 冲刺，冲刺后 0.5 秒射速+40%（再选冷却减半）',
     tag: '六点钟声一响，工位只剩残影。', apply: m => m.dashCd = m.dashCd ? m.dashCd / 2 : 3 },

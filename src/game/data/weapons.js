@@ -1,20 +1,20 @@
 /* =====================================================================
- * 12 把 AI 武器 + 6 把传说融合武器
+ * 12 把 AI 武器 + 8 条已开放融合配方
  * 加新武器：在 WEAPONS 里加一条，kind 决定弹道逻辑（见 core.js updateWeapon）
  * ===================================================================== */
 export const WEAPONS = {
   deepseek: { name: 'DeepSeek', country: 'CN', color: '#3d6bff',
     tagline: '性价比之王，量大管饱，偶尔"服务器繁忙"',
     pat: '高射速机枪：子弹跟 token 一样不要钱',
-    kind: 'mg', cd: .12, dmg: 2.2, spd: 300, range: 210, spread: .07 },
+    kind: 'mg', cd: .12, dmg: 2.2, spd: 300, range: 210, spread: .045 },
   kimi: { name: 'Kimi', country: 'CN', color: '#38d3e8',
     tagline: '两百万字长文档一口吞',
     pat: '超长射程穿透狙击：射程跟上下文窗口一样长',
-    kind: 'sniper', cd: 1.55, dmg: 28, spd: 620, range: 560, pierce: 80 },
+    kind: 'sniper', cd: .92, dmg: 22, spd: 620, range: 560, pierce: 80 },
   qwen: { name: '通义千问', country: 'CN', color: '#ff9440',
     tagline: '开源全家桶，型号多到你选择困难',
     pat: '5 发扇形霰弹：贴脸即蒸发',
-    kind: 'shotgun', cd: 1.05, dmg: 4.4, spd: 260, range: 135, count: 5, spread: 1.0, coderEvery: 4 },
+    kind: 'shotgun', cd: .74, dmg: 5.2, spd: 300, range: 155, count: 5, spread: 1.0, coderEvery: 4 },
   wenxin: { name: '文心一言', country: 'CN', color: '#ffcf33',
     tagline: '饼画得又大又圆，落地才知道有多响',
     pat: '抛物线大饼：落点爆炸，可越过办公桌',
@@ -22,7 +22,7 @@ export const WEAPONS = {
   doubao: { name: '豆包', country: 'CN', color: '#ff9edb',
     tagline: '萌萌的豆子锁定你，甩都甩不掉',
     pat: '追踪豆：自动索敌，走位苦手救星',
-    kind: 'homing', cd: .75, dmg: 10.5, spd: 185, range: 540, homing: 4.2 },
+    kind: 'homing', cd: .65, dmg: 11, spd: 185, range: 540, homing: 4.2 },
   glm: { name: '智谱GLM', country: 'CN', color: '#7ac8ff',
     tagline: '清华学霸出品，一道闪电电得全部门规规矩矩',
     pat: '链式闪电：弹跳 3 个敌人，打人堆收益爆炸',
@@ -38,11 +38,11 @@ export const WEAPONS = {
   gemini: { name: 'Gemini', country: 'US', color: '#8f7bff',
     tagline: '双子座人格，上一枪天才下一枪天塌',
     pat: '双联平行弹道：弹幕量双倍，中间留缝',
-    kind: 'twin', cd: .58, dmg: 6.2, spd: 320, range: 240, gap: 12 },
+    kind: 'twin', cd: .52, dmg: 6.5, spd: 320, range: 240, gap: 8 },
   copilot: { name: 'Copilot', country: 'US', color: '#6aa3ff',
     tagline: '回形针成精，专替你打工顺便抢功',
     pat: '环绕僚机：全自动索敌，解放双手专心跑毒',
-    kind: 'drone', cd: .85, dmg: 8, spd: 300, range: 150, drones: 2 },
+    kind: 'drone', cd: .68, dmg: 9, spd: 330, range: 175, drones: 2 },
   midjourney: { name: 'Midjourney', country: 'US', color: '#e86ad0',
     tagline: '开火全靠抽卡，美是真美，手是真崩',
     pat: '抽卡弹道：四种弹型随机，伤害 0.5~3 倍浮动',
@@ -114,7 +114,7 @@ export const LEGENDS = {
     kind: 'leg_pie', cd: 1.6, dmg: 31, spd: 210, range: 205, boomR: 52, burnR: 42, burnDps: 8, burnT: 5 },
   infinite_ctx: { name: '无限上下文', color: '#38d3e8',
     tagline: '你的绩效它一秒读完，然后一束光全部带走',
-    pat: '按住开火：贯穿全图双联激光横扫（移速减半）',
+    pat: '按住开火：双联激光横扫（移速减半）',
     kind: 'leg_beam', cd: .14, dmg: 5.2, range: 9999 },
   mouthpiece: { name: '职场嘴替', color: '#7ac8ff',
     tagline: '工位上不敢说的话，它带一万伏替你说，拐弯再补一刀',
@@ -123,12 +123,12 @@ export const LEGENDS = {
   /* ===== v2.0 新增传说 ===== */
   open_source: { name: '开源共治', color: '#0866ff',
     tagline: '全球开发者联合起来——代码是公有的，子弹也是',
-    pat: '全自动高射速追踪弹幕 + 每 5 秒全图脉冲',
+    pat: '高射速追踪弹幕，每 5 秒对附近目标释放范围光柱',
     kind: 'leg_agi', cd: .08, dmg: 2.8, spd: 350, range: 300, homing: 2,
     pillarCd: 5, pillarDmg: 40, pillarR: 80 },
   multi_modal: { name: '多模态融合', color: '#9b59b6',
     tagline: '文字图片视频音频一起来，你看我还有什么是不会的',
-    pat: '每次开火 20 发全方向扇形弹幕，含追踪+爆炸混合弹',
+    pat: '每轮 20 发扇形追踪弹，覆盖前方约 92°',
     kind: 'leg_pea', cd: .6, dmg: 2.5, spd: 280, range: 300, count: 20, spread: 1.6, homing: 1.5 },
   video_gen: { name: '视频生成矩阵', color: '#16dbcc',
     tagline: '一帧一帧把你拍成离职vlog',
@@ -163,6 +163,9 @@ export const RECIPES = [
 export function findRecipe(a, b) {
   for (const [x, y, leg] of RECIPES) if ((a === x && b === y) || (a === y && b === x)) return leg;
   return null;
+}
+export function recipePartners(id) {
+  return RECIPES.flatMap(([x, y, leg]) => id === x || id === y ? [{ partner: id === x ? y : x, leg }] : []);
 }
 export function recipePartner(id) {
   for (const [x, y, leg] of RECIPES) {

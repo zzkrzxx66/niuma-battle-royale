@@ -1,3 +1,4 @@
+import { touchLocalSave } from '../../online/timestamp.js';
 /* ============================================================
  * 金币商城 · 永久升级表
  * 购买后用 localStorage 持久化，每局开局自动生效
@@ -29,7 +30,7 @@ export const SHOP_ITEMS = [
     id: 'start_weapon',
     name: '内推信',
     icon: '✉️',
-    desc: '开局自选武器（而非随机）',
+    desc: '在大厅的「自定义」里选定开局武器',
     cost: [120],
     max: 1,
     effect: 'chooseWeapon',
@@ -117,7 +118,7 @@ export function loadShopUpgrades() {
 /* 保存升级状态 */
 export function saveShopUpgrades(upgrades) {
   try {
-    localStorage.setItem('niuma_shop', JSON.stringify(upgrades));
+    localStorage.setItem('niuma_shop', JSON.stringify(upgrades)); touchLocalSave();
   } catch (e) { /* ignore */ }
 }
 
@@ -139,7 +140,7 @@ export function purchaseUpgrade(upgrades, gold, itemId) {
   try {
     const stats = JSON.parse(localStorage.getItem('niuma_stats') || '{}');
     stats.shopPurchases = (stats.shopPurchases || 0) + 1;
-    localStorage.setItem('niuma_stats', JSON.stringify(stats));
+    localStorage.setItem('niuma_stats', JSON.stringify(stats)); touchLocalSave();
   } catch (e) {}
   return { success: true, cost, goldLeft: gold - cost };
 }

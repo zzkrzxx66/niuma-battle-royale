@@ -1,10 +1,8 @@
-import React, { useRef, useEffect, useState, useMemo } from 'react';
-import { WEAPONS, MAIN_WEAPON_IDS, LEGENDS, RECIPES } from '../../game/data/weapons.js';
-import { TECH, ELITES, DISTILLS } from '../../game/data/tech.js';
-import { SUBS } from '../../game/data/subweapons.js';
-import { ACTIVES } from '../../game/data/actives.js';
+import React, { useEffect, useState } from 'react';
+import { touchLocalSave } from '../../online/localSave.js';
+import { WEAPONS, MAIN_WEAPON_IDS } from '../../game/data/weapons.js';
+import { TUNE } from '../../game/constants.js';
 import { COPY } from '../../game/data/copy.js';
-import { chipSprite } from '../../game/sprites.js';
 import { IS_TOUCH } from '../../game/input.js';
 import { startGame, loadBest, loadGold, loadEndlessBest } from '../../game/core.js';
 import { loadShopUpgrades, getUpgradeLevel } from '../../game/data/shop.js';
@@ -14,216 +12,102 @@ import DexScreen from './DexScreen.jsx';
 import LeaderboardScreen from './LeaderboardScreen.jsx';
 import CloudSaveScreen from './CloudSaveScreen.jsx';
 import DailyChallengeScreen from './DailyChallengeScreen.jsx';
+import { Settings } from './PauseScreen.jsx';
 import { useOnlineState } from '../../online/useOnlineState.js';
-import { pick } from '../../game/utils.js';
-import workerNative from '../../assets/worker_native.png';
+import worker from '../../assets/worker_native.png';
+import boss from '../../assets/boss_native.png';
 
-function DexIcon({ color }) {
-  const ref = useRef(null);
-  useEffect(() => {
-    const g = ref.current.getContext('2d');
-    g.imageSmoothingEnabled = false;
-    g.drawImage(chipSprite(color), 0, 0);
-  }, [color]);
-  return <canvas ref={ref} width={9} height={8} />;
+function Office() {
+  return <svg className="office-window" viewBox="0 0 260 104" aria-hidden="true" shapeRendering="crispEdges">
+    <defs>
+      <clipPath id="hire"><rect x="51" y="26" width="31" height="70" /></clipPath>
+      <clipPath id="chief"><rect x="175" y="6" width="42" height="90" /></clipPath>
+    </defs>
+    <path fill="#ed9974" d="M0 0h260v91H0z"/><path fill="#ffc385" d="M0 32h260v45H0z"/>
+    <circle fill="#ffecac" cx="128" cy="40" r="24"/>
+    <path fill="#fce2aa" d="M10 24h28v2H10zm7-3h12v3H17zm119 5h31v2h-31zm-6 4h22v1h-22zm93-13h29v2h-29z"/>
+    {[30,55,43,20,41,54,49,28,37,58,27,40,18,42,31].map((top,i) => <g key={i} transform={`translate(${i*18} ${top})`}>
+      <rect width="17" height="64" fill={i%3===0?'#575974':'#867187'}/>
+      <path stroke="#f7b580" strokeWidth="2" strokeDasharray="3 3" d="M2 5h14M2 11h14M2 17h14M2 23h14"/>
+    </g>)}
+    <path fill="#283443" d="M0 0h260v4H0zm0 6h260v2H0zm0 5h260v1H0zm0 3h260v1H0zM21 0h4v76h-4zm69 0h5v76h-5zm73 0h5v76h-5zm71 0h4v76h-4zM0 67h260v13H0z"/>
+    <path fill="#47616a" d="M0 78h260v26H0z"/><path fill="#7f9892" d="M0 78h260v2H0zm0 10h260v1H0zm0 12h260v1H0z"/>
+    <path fill="#1c2835" d="M102 71h58v4h-58zm4 4h49v13h-49zm-2 0h3v16h-3zm50 0h3v16h-3z"/>
+    <path fill="#fff3c2" d="M113 67h21v4h-21zm3-4h16v3h-16zm-1-4h15v3h-15zm25 4h6v8h-6z"/>
+    <path fill="#19202b" d="M49 94h40v3H49zm117 0h54v3h-54z"/>
+    <image href={worker} x="51" y="26" width="155" height="70" clipPath="url(#hire)"/>
+    <g transform="translate(392 0) scale(-1 1)"><image href={boss} x="175" y="6" width="84" height="90" clipPath="url(#chief)"/></g>
+    <path fill="#fff4d6" stroke="#222633" strokeWidth="1.5" d="M71 7h17v15h-7l-5 5v-5h-5z"/>
+    <path fill="#c43526" d="M78 10h3v6h-3zm0 7h3v2h-3z"/>
+  </svg>;
 }
 
-export default function StartScreen() {
-  const [dexOpen, setDexOpen] = useState(false);
-  const [trial, setTrial] = useState(() => {
-    try { const v = parseInt(localStorage.getItem('niuma_trial') ?? '3', 10); return isNaN(v) ? 3 : Math.min(6, Math.max(0, v)); }
-    catch (e) { return 3; }
+function getSetting(key, fallback) {
+  try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; }
+}
+function Options({ onClose, onStart, canChoose }) {
+  const [months, setMonths] = useState(() => Math.min(6, Math.max(0, parseInt(getSetting('niuma_trial', '1'), 10) || 0)));
+  const [weapon, setWeapon] = useState(() => {
+    const saved = getSetting('niuma_chosen_weapon', '');
+    return MAIN_WEAPON_IDS.includes(saved) ? saved : '';
   });
-  const pickTrial = m => {
-    setTrial(m);
-    try { localStorage.setItem('niuma_trial', String(m)); } catch (e) { /* ignore */ }
+  const duration = Array.from({ length: months }, (_, i) => TUNE.trialWaveT(i + 1)).reduce((a,b) => a+b, 0);
+  const save = (key, value) => {
+    try { localStorage.setItem(key, String(value)); touchLocalSave(); } catch {}
   };
-  const tip = useMemo(() => pick(COPY.tips), []);
-  const best = useMemo(() => loadBest(), []);
-  const gold = useMemo(() => loadGold(), []);
-  const endlessBest = useMemo(() => loadEndlessBest(), []);
-  const wRows = country => MAIN_WEAPON_IDS.map(id => [id, WEAPONS[id]]).filter(([, d]) => d.country === country);
-  const [shopOpen, setShopOpen] = useState(false);
-  const [achOpen, setAchOpen] = useState(false);
-  const [dexFullOpen, setDexFullOpen] = useState(false);
-  const [leaderOpen, setLeaderOpen] = useState(false);
-  const [cloudOpen, setCloudOpen] = useState(false);
-  const [dailyOpen, setDailyOpen] = useState(false);
+  return <Sheet title="自定义入职" onClose={onClose}>
+    <p>试用期决定准备时间。大厅「开始上班」固定为 1 个月。</p>
+    <div className="month-grid">{[0,1,2,3,4,5,6].map(n => <button key={n} className={n === months ? 'btn' : 'btn ghost'}
+      aria-pressed={n === months} onClick={() => { setMonths(n); save('niuma_trial', n); }}>{n ? n+' 月' : '免试'}</button>)}</div>
+    <div className="quote">{months ? `预计 ${duration} 秒转正 · 每月一次救济。活到月底即可，击败考官另奖金币。` : '高压开局 · 直接与 19 名同事竞争。造成 30 点同事伤害即可首次升级。'}</div>
+    {canChoose ? <label className="choose-weapon">内推信 · 经典与无尽开局
+      <select value={weapon} onChange={e => { setWeapon(e.target.value); save('niuma_chosen_weapon', e.target.value); }}><option value="">随机武器</option>
+        {MAIN_WEAPON_IDS.map(id => <option key={id} value={id}>{WEAPONS[id].name}</option>)}
+      </select></label> : <p>商城解锁「内推信」后可在这里选择开局武器。</p>}
+    <div className="btn-row"><button className="btn" onClick={() => onStart(months)}>按此配置上班</button></div>
+  </Sheet>;
+}
+function Sheet({ title, children, onClose }) {
+  return <div className="overlay"><div className="overlay-body"><div className="paper file-sheet">
+    <div className="doc-no">人事部　 /　 员工服务</div><h2>{title}</h2><hr/>{children}
+    <div className="btn-row"><button className="btn ghost" onClick={onClose}>返回大厅</button></div>
+  </div></div></div>;
+}
+export default function StartScreen() {
+  const [view, setView] = useState('');
   const online = useOnlineState();
-  const hasChooseWeapon = getUpgradeLevel(loadShopUpgrades(), 'start_weapon') > 0;
-  const [chosenWeapon, setChosenWeapon] = useState(() => {
-    try { return localStorage.getItem('niuma_chosen_weapon') || ''; } catch (e) { return ''; }
-  });
-  const allWeapons = MAIN_WEAPON_IDS.map(id => [id, WEAPONS[id]]);
-
-  return (
-    <div className="overlay">
-      <div className="overlay-body">
-        <div className="paper">
-          <div className="doc-no">牛马发〔2026〕07号 · 全员必读 · 阅后即卷</div>
-          {!dexOpen && <div className="art-worker" style={{ backgroundImage: `url(${workerNative})` }} />}
-          <h1>{COPY.title}</h1>
-          <div className="sub">{COPY.subtitle}</div>
-          <div className="stamp">人事部<br />特批</div>
-          <hr />
-          <p>{COPY.intro}</p>
-          <hr />
-          {IS_TOUCH ? (
-            <div className="kbd-row">
-              <span><kbd>左半屏拖动</kbd> 移动</span><span><kbd>自动</kbd> 瞄准并开火</span>
-              <span><kbd>右下按钮</kbd> 换枪 / 融合 / 冲刺</span><span><kbd>⏸</kbd> 暂停</span>
-            </div>
-          ) : (
-            <div className="kbd-row">
-              <span><kbd>WASD</kbd> 移动</span><span><kbd>鼠标</kbd> 瞄准 / 按住开火</span>
-              <span><kbd>T</kbd> 自动开火/全托管（触控板党救星）</span>
-              <span><kbd>E</kbd> 换武器</span><span><kbd>F</kbd> 融合</span>
-              <span><kbd>Shift</kbd> 冲刺（需技能）</span><span><kbd>ESC</kbd> 暂停</span>
-            </div>
-          )}
-          {best && (
-            <div className="tip-line" style={{ color: '#8a8271' }}>
-              历史最佳：第 <b>{best.rank}</b> 名 · 优化 {best.kills} 人 —— 还能更卷。
-            </div>
-          )}
-          {endlessBest > 0 && (
-            <div className="tip-line" style={{ color: '#ff9440' }}>
-              无尽模式最高记录：第 <b>{endlessBest}</b> 波
-            </div>
-          )}
-          {gold > 0 && (
-            <div className="tip-line" style={{ color: '#ffcf33' }}>
-              💰 金币余额：<b>{gold}</b>
-            </div>
-          )}
-          <div className="tip-line" style={{ color: online.online ? '#2d9b63' : '#8a8271' }}>
-            🌐 联机：{online.online ? `已连接 · ${online.profile?.nickname || '匿名牛马'}` : (online.configured ? '连接中/离线' : '本地模式')}
-            {online.dailyChallenge?.title ? ` · 今日：${online.dailyChallenge.title}` : ''}
-          </div>
-          <div className="trial-row">
-            <span className="trial-label">试用期（每月一波琐事 + 月度考核 Boss，期间同事互不伤害）：</span>
-            {[0, 1, 2, 3, 4, 5, 6].map(m => (
-              <button key={m} className={'trial-btn' + (trial === m ? ' on' : '')} onClick={() => pickTrial(m)}>
-                {m === 0 ? '免' : m}
-              </button>
-            ))}
-            <span className="trial-note">
-              {trial === 0 ? '空降老兵，直接开卷（硬核）'
-                : trial <= 2 ? `${trial} 个月发育期（快节奏）`
-                : trial <= 4 ? `${trial} 个月发育期（标准）`
-                : `${trial} 个月发育期（充分发育，后期琐事凶猛；缩圈相应提前）`}
-            </span>
-          </div>
-          {hasChooseWeapon && (
-            <div className="trial-row" style={{ flexWrap: 'wrap', marginTop: '6px' }}>
-              <span className="trial-label">内推信 · 开局武器：</span>
-              <select
-                value={chosenWeapon}
-                onChange={e => {
-                  setChosenWeapon(e.target.value);
-                  try { localStorage.setItem('niuma_chosen_weapon', e.target.value); } catch (err) {}
-                }}
-                style={{ fontSize: '11px', padding: '2px 6px', border: '2px solid #000', background: '#fff', color: 'var(--ink)', fontFamily: 'var(--mono)', maxWidth: '160px' }}
-              >
-                <option value="">随机</option>
-                {allWeapons.map(([id, d]) => (
-                  <option key={id} value={id}>{d.name}</option>
-                ))}
-              </select>
-            </div>
-          )}
-          <div className="btn-row">
-            <button className="btn" onClick={() => startGame('battle')}>大逃杀</button>
-            <button className="btn" style={{ background: '#2d9b63', color: '#fff' }} onClick={() => setDailyOpen(true)}>📅 每日挑战</button>
-            <button className="btn" style={{ background: 'var(--us)', color: '#fff' }} onClick={() => startGame('endless')}>无尽模式</button>
-            <button className="btn" style={{ background: 'var(--badge)' }} onClick={() => setShopOpen(true)}>💰 商城</button>
-            <button className="btn ghost" onClick={() => setAchOpen(true)}>🏆 成就</button>
-            <button className="btn ghost" onClick={() => setDexFullOpen(true)}>📚 图鉴</button>
-            <button className="btn ghost" onClick={() => setLeaderOpen(true)}>🏅 排行榜</button>
-            <button className="btn ghost" onClick={() => setCloudOpen(true)}>☁️ 云存档</button>
-            <button className="btn ghost" onClick={() => setDexOpen(o => !o)}>武器表 {dexOpen ? '▴' : '▾'}</button>
-          </div>
-          {shopOpen && <ShopScreen onClose={() => setShopOpen(false)} />}
-          {achOpen && <AchievementScreen onClose={() => setAchOpen(false)} />}
-          {dexFullOpen && <DexScreen onClose={() => setDexFullOpen(false)} />}
-          {leaderOpen && <LeaderboardScreen onClose={() => setLeaderOpen(false)} />}
-          {cloudOpen && <CloudSaveScreen onClose={() => setCloudOpen(false)} />}
-          {dailyOpen && <DailyChallengeScreen onClose={() => setDailyOpen(false)} onLeaderboard={() => { setDailyOpen(false); setLeaderOpen(true); }} />}
-          {dexOpen && (
-            <div id="dex">
-              <div className="dex-sec">— 国产队 —</div>
-              {wRows('CN').map(([id, d]) => (
-                <div className="dex-row" key={id}>
-                  <DexIcon color={d.color} /><span className="d-name d-cn">{d.name}</span><span className="d-pat">{d.pat}</span>
-                </div>
-              ))}
-              <div className="dex-sec">— 硅谷队 —</div>
-              {wRows('US').map(([id, d]) => (
-                <div className="dex-row" key={id}>
-                  <DexIcon color={d.color} /><span className="d-name d-us">{d.name}</span><span className="d-pat">{d.pat}</span>
-                </div>
-              ))}
-              <div className="dex-sec">— 国际队 —</div>
-              {wRows('EU').concat(wRows('RU')).map(([id, d]) => (
-                <div className="dex-row" key={id}>
-                  <DexIcon color={d.color} /><span className="d-name" style={{ color: '#e8a020' }}>{d.name}</span><span className="d-pat">{d.pat}</span>
-                </div>
-              ))}
-              <div className="dex-sec">— 传说融合 —</div>
-              {RECIPES.map(([a, b, leg]) => (
-                <div className="dex-row" key={leg}>
-                  <DexIcon color={LEGENDS[leg].color} />
-                  <span className="d-name" style={{ color: 'var(--stamp)' }}>{LEGENDS[leg].name}</span>
-                  <span className="d-pat">{WEAPONS[a].name} 满级 + {WEAPONS[b].name} 芯片 · {LEGENDS[leg].pat}</span>
-                </div>
-              ))}
-              <div className="dex-sec">— 技术模组（随机 标准/Pro/Ultra 品级，踩上自动装备）—</div>
-              {Object.values(TECH).map(t => (
-                <div className="dex-row" key={t.name}>
-                  <span className="d-name" style={{ color: t.color === '#ffffff' || t.color === '#e8e4d8' ? '#6b6455' : t.color }}>{t.name}</span>
-                  <span className="d-pat">{t.desc} —— {t.tag}</span>
-                </div>
-              ))}
-              <div className="dex-sec">— 副武器·办公室兵器（升级抽蓝卡，最多 3 件，自动索敌）—</div>
-              {Object.values(SUBS).map(s => (
-                <div className="dex-row" key={s.name}>
-                  <span className="d-name" style={{ color: '#2c6cd8' }}>{s.name}</span>
-                  <span className="d-pat">{s.eff[0]} —— {s.tag}</span>
-                </div>
-              ))}
-              <div className="dex-sec">— 主动技能（升级抽紫卡，Q 键释放，仅 1 槽）—</div>
-              {Object.values(ACTIVES).map(a => (
-                <div className="dex-row" key={a.name}>
-                  <span className="d-name" style={{ color: '#8a3fd0' }}>{a.name}</span>
-                  <span className="d-pat">{a.eff[0]} —— {a.tag}</span>
-                </div>
-              ))}
-              <div className="dex-sec">— 蒸馏池（「大模型蒸馏」随机获得其一）—</div>
-              {Object.values(DISTILLS).map(d => (
-                <div className="dex-row" key={d.name}>
-                  <span className="d-name" style={{ color: '#b665ff' }}>{d.name}</span>
-                  <span className="d-pat">来自 {d.src} —— {d.desc}</span>
-                </div>
-              ))}
-              <div className="dex-sec">— 精英野怪（击杀必掉模组）—</div>
-              {Object.values(ELITES).filter(e => e.tier === 1).map(e => (
-                <div className="dex-row" key={e.name}>
-                  <span className="d-name" style={{ color: '#c58fff' }}>{e.name}</span>
-                  <span className="d-pat">{e.dex}</span>
-                </div>
-              ))}
-              <div className="dex-sec">— 职场怪物·小 Boss（稀有，掉双倍模组+补给）—</div>
-              {Object.values(ELITES).filter(e => e.tier === 2).map(e => (
-                <div className="dex-row" key={e.name}>
-                  <span className="d-name" style={{ color: '#ff9440' }}>{e.name}</span>
-                  <span className="d-pat">{e.dex}</span>
-                </div>
-              ))}
-            </div>
-          )}
-          <div className="tip-line">{tip}</div>
-        </div>
-      </div>
-    </div>
-  );
+  const canChoose = getUpgradeLevel(loadShopUpgrades(), 'start_weapon') > 0;
+  const best = loadBest(), record = loadEndlessBest();
+  const close = () => setView('');
+  useEffect(() => {
+    const escape = e => { if (e.key === 'Escape' && view !== 'cloud') close(); };
+    window.addEventListener('keydown', escape);
+    return () => window.removeEventListener('keydown', escape);
+  }, [view]);
+  const action = (label, key) => <button className="btn ghost" onClick={() => setView(key)}>{label}</button>;
+  const classic = months => startGame('battle', { months });
+  return <div className="overlay lobby-screen"><div className="overlay-body">
+    <main className="paper punch" inert={!!view}>
+      <header><span>人事部　/　入职登记　<b>V0.6.0</b></span><span className="balance">金币　{loadGold()}</span></header>
+      <div className="cover"><div><h1>{COPY.title}</h1><p>{COPY.subtitle}</p></div><Office/></div>
+      <div className="steps">{[['试用期','生存约 60 秒'],['职场内卷','胜过 19 名同事'],['老板决战','击败会偷学的老板']].map(([title, caption],i) =>
+        <div key={title}><b>0{i+1}</b><span><strong>{title}</strong><small>{caption}</small></span></div>)}</div>
+      <div className="clock-in"><button className="btn" onClick={() => classic(1)}>开始上班 <small>经典大逃杀</small></button>{action('自定义','options')}</div>
+      <div className="side-jobs">{action('每日挑战','daily')}<button className="btn ghost" onClick={() => startGame('endless')}>无尽模式</button></div>
+      <footer>{action('商城','shop')}{action('图鉴','dex')}{action('成就','ach')}{action('设置','settings')}{action(online.conflict?'更多 · 待同步':'更多','more')}</footer>
+      <div className="instructions">{IS_TOUCH ? '左侧拖动移动 · 自动射击 · 靠近芯片后可换枪或融合' : 'WASD 移动　鼠标射击　T 托管　ESC 暂停'}</div>
+    </main>
+    {view === 'options' && <Options onClose={close} onStart={classic} canChoose={canChoose}/>}
+    {view === 'settings' && <Sheet title="声音与显示" onClose={close}><Settings/></Sheet>}
+    {view === 'more' && <Sheet title="个人档案" onClose={close}>
+      <p>{online.online ? online.profile?.nickname : '本地模式'}　·　{online.conflict ? '云存档待核对' : '进度自动保存'}</p>
+      <div className="quote">经典最佳　{best ? (best.win ? '已通关' : '同事排名 #'+best.rank) : '暂无记录'}　 /　无尽最高　{record} 波</div>
+      <div className="btn-row">{action('排行榜','leader')}{action('云存档','cloud')}</div></Sheet>}
+    {view === 'shop' && <ShopScreen onClose={close}/>}
+    {view === 'ach' && <AchievementScreen onClose={close}/>}
+    {view === 'dex' && <DexScreen onClose={close}/>}
+    {['leader','today'].includes(view) && <LeaderboardScreen initialMode={view === 'today' ? 'daily' : 'classic'} onClose={close}/>}
+    {view === 'cloud' && <CloudSaveScreen onClose={close}/>}
+    {view === 'daily' && <DailyChallengeScreen onClose={close} onLeaderboard={() => setView('today')}/>}
+  </div></div>;
 }

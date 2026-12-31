@@ -1,3 +1,4 @@
+import { preferences } from './preferences.js';
 /* =====================================================================
  * 背景音乐：FC/小霸王风格程序化合成配乐引擎
  * - 严格模拟 2A03 音源芯片的声道配置：脉冲波(可变占空比)主旋律 + 三角波贝斯
@@ -257,7 +258,7 @@ function startBus(bus, key, fadeSec) {
   bus.targetGain = 1;
   bus.busGain.gain.cancelScheduledValues(AC.currentTime);
   bus.busGain.gain.setValueAtTime(bus.busGain.gain.value, AC.currentTime);
-  bus.busGain.gain.linearRampToValueAtTime(isMuted() ? 0 : 1, AC.currentTime + fadeSec);
+  bus.busGain.gain.linearRampToValueAtTime(isMuted() ? 0 : preferences.music, AC.currentTime + fadeSec);
   if (bus.timerId) clearInterval(bus.timerId);
   bus.timerId = setInterval(() => schedulerTick(bus), LOOKAHEAD_MS);
   schedulerTick(bus);
@@ -352,7 +353,7 @@ function applyMuteGain() {
   for (const b of buses) {
     b.busGain.gain.cancelScheduledValues(AC.currentTime);
     b.busGain.gain.setValueAtTime(b.busGain.gain.value, AC.currentTime);
-    b.busGain.gain.linearRampToValueAtTime(m ? 0 : b.targetGain, AC.currentTime + .08);
+    b.busGain.gain.linearRampToValueAtTime(m ? 0 : b.targetGain * preferences.music, AC.currentTime + .08);
   }
 }
 
@@ -362,7 +363,7 @@ export const BGM = {
     if (inited) return;
     if (!ensureBuses()) return;
     inited = true;
-    bridge.on('mute-toggle', applyMuteGain);
+    bridge.on('settings', applyMuteGain);
   },
   onStateChange,
   refreshPlayingTrack,

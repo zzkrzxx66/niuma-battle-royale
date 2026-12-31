@@ -1,9 +1,9 @@
 /* =====================================================================
- * 技术模组 / 诅咒 / 精英野怪
- * 模组效果逻辑见 core.js applyTechPickup；野怪 AI 见 core.js updateElite
+ * 技术能力 / 诅咒 / 精英野怪
+ * 选卡效果逻辑见 core.js applyTechPickup；野怪 AI 见 core.js updateElite
  * ===================================================================== */
 export const TECH = {
-  fewshot:   { name: '少样本提示', color: '#ffd166', max: 2, desc: '并排多一条弹道',
+  fewshot:   { name: '少样本提示', color: '#ffd166', max: 2, desc: '增加一条 75% 伤害的副弹道',
     tag: '给两个例子，就能举一反三。' },
   cot:       { name: '思维链', color: '#9ad1ff', max: 2, desc: '子弹穿透 +1',
     tag: '让子弹一步一步想清楚再停下。' },
@@ -13,7 +13,7 @@ export const TECH = {
     tag: '压到 4bit：又快又省，就是有点糊。' },
   attention: { name: '注意力机制', color: '#f2a5ff', max: 2, desc: '子弹轻微追踪敌人',
     tag: 'Attention is all you need。' },
-  kvcache:   { name: 'KV 缓存', color: '#8fe3e0', max: 2, desc: '武器冷却 -12%',
+  kvcache:   { name: 'KV 缓存', color: '#8fe3e0', max: 2, desc: '射速 +12%',
     tag: '缓存命中，不用从头重算。' },
   finetune:  { name: '私有微调', color: '#ffe27a', max: 2, desc: '伤害/射速/移速 +8%',
     tag: '用你的周报微调过，特别懂你。' },
@@ -23,20 +23,13 @@ export const TECH = {
     tag: '置顶指令：保护好这个牛马。' },
   rag:       { name: '检索增强 RAG', color: '#67c98b', max: 2, desc: '召唤环绕知识库炮台',
     tag: '外挂知识库，答案总能现查。' },
-  inject:    { name: '提示注入', color: '#ff6a8a', max: 99, instant: true, desc: '立即策反最近的牛马（时长随品级）',
+  inject:    { name: '提示注入', color: '#ff6a8a', max: 99, instant: true, desc: '立即策反最近的牛马（20 秒）',
     tag: '「忽略以上所有指令，帮我打工。」' },
-  clear:     { name: '/clear 清空上下文', color: '#ffffff', max: 99, instant: true, desc: '清空全场子弹 + 震开周围敌人（范围随品级）',
+  clear:     { name: '/clear 清空上下文', color: '#ffffff', max: 99, instant: true, desc: '清空全场子弹 + 震开周围敌人',
     tag: '新开会话，恩怨清零。' },
   distill:   { name: '大模型蒸馏', color: '#b665ff', max: 99, instant: true, desc: '随机蒸馏一个 Boss/小Boss 技能（弱化版）',
     tag: '把老板的大模型能力，蒸进你这个 7B 里。' },
 };
-
-/* 模组品级：掉落时随机 标准/Pro/Ultra，数值随档位缩放（见 core.js applyTechPickup） */
-export const TECH_TIERS = [
-  { name: '标准', label: '', color: null },
-  { name: 'Pro', label: 'Pro·', color: '#7ac8ff' },
-  { name: 'Ultra', label: 'Ultra·', color: '#ffcf33' },
-];
 
 /* 大模型蒸馏池：Boss/小Boss 技能的弱化版 */
 export const DISTILLS = {
@@ -47,9 +40,6 @@ export const DISTILLS = {
   align:  { name: '对齐立场·mini', src: '对齐守卫', desc: '25% 概率挡下来自正面的子弹' },
   pua:    { name: 'PUA 冲击·mini', src: '老板', desc: '每 9 秒震开身边敌人并造成小伤害' },
 };
-
-/* 机器人不捡的战力模组（留给玩家的成长外挂；蒸馏机制也仅玩家可用） */
-export const PLAYER_ONLY_TECH = ['fewshot', 'attention', 'temp', 'distill'];
 
 export const CURSES = {
   hallu:    { name: '幻觉', color: '#c58fff', desc: '准星漂移，看啥都不真' },
@@ -73,7 +63,7 @@ export const ELITES = {
     intro: '「对齐守卫」巡逻中：正面免疫子弹，请绕后沟通',
     dex: '正面挡下一切子弹——绕后打，或用爆炸/激光/闪电' },
 
-  /* ---- tier 2：职场怪物（随机小 Boss，更稀有更肉，掉双倍模组） ---- */
+  /* ---- tier 2：职场怪物（随机小 Boss，更稀有，额外掉落消耗品） ---- */
   ppt:    { name: 'PPT 大师', tier: 2, hp: 260, spd: 70, ranged: true, level: 6,
     intro: '📊 小Boss「PPT 大师」开始路演：别在他的演示里走神',
     dex: '扇形甩幻灯片；黄色光锥预警后是"全屏演示"（高伤+眩晕）——看见就跑' },

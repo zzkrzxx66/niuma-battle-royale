@@ -2,7 +2,7 @@
 export const CONSUMABLES = {
   iced_americano: { name: '冰美式续命水', spr: 'coffee', desc: '回复 30 HP' },
   overtime_redbull: { name: '加班红牛', spr: 'can', desc: '5 秒移速 +50%' },
-  stock_option: { name: '期权空头支票', spr: 'xp', big: true, desc: '+50 经验' },
+  stock_option: { name: '期权空头支票', spr: 'xp', big: true, desc: '+50 基础经验' },
   n1_package: { name: 'N+1大礼包', spr: 'doc', desc: '30 点护盾（10 秒）' },
   teambuild_milktea: { name: '团建奶茶', spr: 'milktea', desc: '8 秒射速 +30%' },
   boss_pie: { name: '老板画的饼', spr: 'bing', desc: '50% 回 25 HP，50% 啥也没有' },
@@ -15,7 +15,7 @@ export const CONSUMABLES = {
   energy_drink: { name: '魔爪能量饮料', spr: 'can', desc: '8 秒移速 +80% + 射速 +20%' },
   golden_parachute: { name: '金色降落伞', spr: 'doc', big: true, desc: '满血回复 + 10 秒无敌' },
   stock_vest: { name: '限制性股票包', spr: 'doc2n', desc: '100 护盾（15 秒）+ 回 30 HP' },
-  promote_letter: { name: '晋升通知书', spr: 'xp', big: true, desc: '+100 经验 + 立即升 2 级' },
+  promote_letter: { name: '晋升通知书', spr: 'xp', big: true, desc: '+100 基础经验 + 立即升 2 级' },
   overtime_4x: { name: '四倍加班费卡', spr: 'quota', desc: '10 秒内射速 ×2 + 伤害 ×1.5' },
   refresh_token: { name: 'Token 刷新卡', spr: 'reset', desc: '全部冷却清零 + 5 秒无消耗开火' },
   hr_blessing: { name: 'HR 祝福卡', spr: 'bing', desc: '50% 满血+50% 升级+1 抽卡次数' },

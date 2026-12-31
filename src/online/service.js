@@ -1,7 +1,9 @@
 import { ONLINE_ENABLED, supabase, defaultDailyChallenge, todayKey } from './client.js';
 import { loadLocalSaveBundle, applyLocalSaveBundle, queuePendingScore, loadPendingScores, savePendingScores } from './localSave.js';
 
+const SCORE_VERSION = '0.6.0';
 let onlineState = {
+  conflict: false,
   ready: false,
   configured: ONLINE_ENABLED,
   online: false,
@@ -86,15 +88,10 @@ export async function initOnline() {
     const [profile, cloudSave, dailyChallenge] = await Promise.all([
       fetchProfile(user.id), fetchCloudSave(user.id), fetchDailyChallenge(),
     ]);
-    if (cloudSave?.data) {
-      const cloudAt = Date.parse(cloudSave.server_updated_at || cloudSave.client_updated_at || 0);
-      const localAt = Date.parse(localStorage.getItem('niuma_local_updated_at') || 0);
-      if (cloudAt && cloudAt > localAt) applyLocalSaveBundle(cloudSave.data);
-      else await uploadCloudSave();
-    } else {
-      await uploadCloudSave();
-    }
-    setState({ ready: true, online: true, profile, cloudSave, dailyChallenge, lastError: '', setupHints: [] });
+    const conflict = hasConflict(cloudSave);
+    setState({ ready: true, online: true, profile, cloudSave, dailyChallenge, conflict, lastError: '', setupHints: [] });
+    // 在云端已有另一份进度时，等玩家主动选择，避免加载过程中替换正在使用的本地数据。
+    if (!conflict) await uploadCloudSave();
     await flushPendingScores();
     return onlineState;
   } catch (e) {
@@ -106,7 +103,7 @@ export async function initOnline() {
 
 async function ensureProfile(userId) {
   const nickname = localStorage.getItem('niuma_nickname') || `匿名牛马${userId.slice(0, 4)}`;
-  const { error } = await supabase.from('profiles').upsert({ id: userId, nickname, updated_at: new Date().toISOString() }, { onConflict: 'id' });
+  const { error } = await supabase.from('profiles').upsert({ id: userId, nickname, updated_at: new Date().toISOString() }, { onConflict: 'id', ignoreDuplicates: true });
   if (error) throw error;
 }
 async function fetchProfile(userId) {
@@ -120,50 +117,65 @@ async function fetchCloudSave(userId) {
   if (error) throw error;
   return data;
 }
-export async function uploadCloudSave() {
-  if (!ONLINE_ENABLED) return { ok: false, offline: true };
-  try {
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) throw new Error('未登录');
-    const bundle = loadLocalSaveBundle();
-    const row = {
-      player_id: user.id,
-      save_version: 1,
-      data: bundle,
-      client_updated_at: new Date().toISOString(),
-      server_updated_at: new Date().toISOString(),
-    };
-    const { data, error } = await supabase.from('cloud_saves').upsert(row, { onConflict: 'player_id' }).select('*').maybeSingle();
-    if (error) throw error;
-    const saved = data || row;
-    setState({ cloudSave: saved, online: true, lastError: '', setupHints: [] });
-    return { ok: true, cloudSave: saved };
-  } catch (e) {
-    const f = friendlyError(e);
-    setState({ online: false, lastError: f.message, setupHints: f.hints });
-    return { ok: false, error: e, message: f.message };
-  }
+function hasConflict(cloud) {
+  if (!cloud) return false;
+  if (cloud.server_updated_at !== localStorage.getItem('niuma_cloud_revision')) return true;
+  // 设备丢失本地进度但还保留上次同步标记时，先让玩家核对两份进度。
+  const localTime = localStorage.getItem('niuma_local_updated_at');
+  const cloudTime = cloud.data?.localUpdatedAt;
+  if (cloudTime && (!localTime || Date.parse(localTime) < Date.parse(cloudTime))) return true;
+  return !localTime && cloud.data?.gold > 0 && !localStorage.getItem('niuma_gold');
 }
-
-/** 强制从云端下载存档并覆盖本地（用户手动操作） */
-export async function downloadCloudSave() {
-  if (!ONLINE_ENABLED) return { ok: false, offline: true, message: '未配置 Supabase' };
+let sync = Promise.resolve();
+function serialize(fn) {
+  const next = sync.then(fn, fn);
+  sync = next.catch(() => {});
+  return next;
+}
+function conflictResult(cloudSave) {
+  setState({ conflict: true, cloudSave });
+  return { ok: false, conflict: true, message: '云端进度已变化，请核对余额和更新时间后再选择。' };
+}
+async function syncSave(direction, confirmedRevision) {
+  if (!ONLINE_ENABLED) return { ok: false, offline: true, message: '本地模式，未配置云存档' };
   try {
+    const before = localStorage.getItem('niuma_local_updated_at');
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) throw new Error('未登录');
     const cloud = await fetchCloudSave(user.id);
-    if (!cloud?.data) {
-      return { ok: false, message: '云端还没有存档，请先点“上传到云端”' };
+    if (confirmedRevision && confirmedRevision !== cloud?.server_updated_at) return conflictResult(cloud);
+    if (hasConflict(cloud) && !confirmedRevision) return conflictResult(cloud);
+    let saved = cloud;
+    if (direction === 'download') {
+      if (!cloud?.data) return { ok: false, message: '云端暂无存档' };
+      if (before !== localStorage.getItem('niuma_local_updated_at')) return conflictResult(cloud);
+      applyLocalSaveBundle(cloud.data);
+    } else {
+      const bundle = loadLocalSaveBundle();
+      if (cloud && !confirmedRevision && bundle.localUpdatedAt === cloud.data?.localUpdatedAt &&
+          bundle.gold === cloud.data?.gold && bundle.version === cloud.data?.version) return { ok: true, cloudSave: cloud };
+      if (cloud && confirmedRevision) localStorage.setItem('niuma_cloud_backup', JSON.stringify(cloud.data));
+      const stamp = new Date(Math.max(Date.now(), (Date.parse(cloud?.server_updated_at) || 0) + 1)).toISOString();
+      const row = { player_id: user.id, save_version: bundle.version, data: bundle,
+        client_updated_at: bundle.localUpdatedAt || stamp, server_updated_at: stamp };
+      const table = supabase.from('cloud_saves');
+      const write = cloud ? table.update(row).eq('player_id', user.id).eq('server_updated_at', cloud.server_updated_at) : table.insert(row);
+      const { data, error } = await write.select('*').maybeSingle();
+      if (error && error.code !== '23505') throw error;
+      if (!data) return conflictResult(await fetchCloudSave(user.id));
+      saved = data;
     }
-    applyLocalSaveBundle(cloud.data);
-    setState({ cloudSave: cloud, online: true, lastError: '', setupHints: [] });
-    return { ok: true, cloudSave: cloud };
-  } catch (e) {
-    const f = friendlyError(e);
+    localStorage.setItem('niuma_cloud_revision', saved.server_updated_at);
+    setState({ cloudSave: saved, conflict: false, online: true, lastError: '', setupHints: [] });
+    return { ok: true, cloudSave: saved };
+  } catch (error) {
+    const f = friendlyError(error);
     setState({ online: false, lastError: f.message, setupHints: f.hints });
-    return { ok: false, error: e, message: f.message };
+    return { ok: false, error, message: f.message };
   }
 }
+export const uploadCloudSave = revision => serialize(() => syncSave('upload', revision));
+export const downloadCloudSave = revision => serialize(() => syncSave('download', revision));
 export async function updateNickname(nickname) {
   const safe = String(nickname || '').trim().slice(0, 12) || '匿名牛马';
   localStorage.setItem('niuma_nickname', safe);
@@ -193,10 +205,12 @@ export async function getLeaderboard(mode = 'classic', challengeDate = null, lim
     // 不依赖 PostgREST 表关系嵌入：先取成绩，再按 player_id 批量补昵称
     let q = supabase
       .from('leaderboard_scores')
-      .select('id, player_id, mode, challenge_date, score, survive_time, kills, level, boss_killed, created_at')
+      .select('id, player_id, mode, challenge_date, score, survive_time, kills, level, boss_killed, created_at, run_result')
       .eq('mode', mode)
+      .eq('client_version', SCORE_VERSION)
       .eq('suspicious', false)
       .order('score', { ascending: false })
+      .order('id', { ascending: true })
       .limit(limit);
     if (challengeDate) q = q.eq('challenge_date', challengeDate);
     else q = q.is('challenge_date', null);
@@ -228,10 +242,11 @@ export async function getLeaderboard(mode = 'classic', challengeDate = null, lim
   }
 }
 export function calcScore(run) {
-  const boss = run.bossKilled ? 3000 : 0;
-  const legends = (run.legendaryIds || []).length * 500;
-  const endless = run.mode === 'endless' ? (run.endlessWave || 0) * 800 : 0;
-  return Math.max(0, Math.round((run.surviveTime || 0) * 10 + (run.kills || 0) * 2 + (run.level || 1) * 50 + boss + legends + endless));
+  if (run.mode === 'endless') return (run.endlessWave || 0) * 10000 + Math.min(9999, run.kills || 0);
+  if (!run.rank) return 0;
+  const place = Math.max(0, 20 - run.rank) * 10000;
+  const bonus = (run.kills || 0) * 250 + (run.bossKilled ? 2000 : 0);
+  return (run.outcome === 'win' ? 250000 : 0) + place + Math.min(9999, bonus);
 }
 export function isSuspicious(run) {
   if ((run.surviveTime || 0) < 0 || (run.surviveTime || 0) > 5400) return true;
@@ -242,12 +257,22 @@ export function isSuspicious(run) {
   return false;
 }
 export async function submitScore(run) {
-  const payload = { ...run, score: calcScore(run), suspicious: isSuspicious(run), client_version: '4.2-light-online' };
-  if (!ONLINE_ENABLED) { queuePendingScore(payload); return { ok: false, offline: true, queued: true, score: payload.score }; }
+  const payload = { ...run, score: calcScore(run), suspicious: isSuspicious(run), client_version: SCORE_VERSION };
+  if (!ONLINE_ENABLED || (run.mode === 'classic' && !run.rank))
+    return { ok: false, offline: !ONLINE_ENABLED, unranked: !run.rank && run.mode === 'classic', score: payload.score };
+  // 旧版本队列保留原分值和版本，不会混入本版榜单。
+  if (run.queuedAt && run.client_version !== SCORE_VERSION) {
+    payload.client_version = run.client_version || 'legacy'; payload.score = run.score || 0;
+  }
   try {
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) throw new Error('未登录');
     const row = {
+      run_result: {
+        outcome: payload.outcome, rank: payload.rank, wave: payload.endlessWave, eliminated: payload.eliminated,
+        trialMonths: payload.trialMonths, combatTime: payload.combatTime,
+        dailyGold: payload.dailyGold, achievementGold: payload.achievementGold,
+      },
       player_id: user.id, mode: payload.mode || 'classic', challenge_date: payload.challengeDate || null,
       score: payload.score, survive_time: payload.surviveTime || 0, kills: payload.kills || 0, level: payload.level || 1,
       boss_killed: !!payload.bossKilled, boss_kill_time: payload.bossKillTime || null, gold_earned: payload.goldEarned || 0,
@@ -255,24 +280,25 @@ export async function submitScore(run) {
       legendary_ids: payload.legendaryIds || [], client_version: payload.client_version, run_hash: payload.runHash || null, suspicious: payload.suspicious,
     };
     const { error } = await supabase.from('leaderboard_scores').insert(row);
-    if (error) throw error;
-    await uploadCloudSave();
+    if (error && error.code !== '23505') throw error;
     return { ok: true, score: payload.score, suspicious: payload.suspicious };
   } catch (e) {
     const f = friendlyError(e);
-    queuePendingScore(payload);
+    if (!run.queuedAt) queuePendingScore(payload);
     setState({ online: false, lastError: f.message, setupHints: f.hints });
     return { ok: false, queued: true, error: e, score: payload.score, message: f.message };
   }
 }
-export async function flushPendingScores() {
+let flushing;
+export function flushPendingScores() {
   if (!ONLINE_ENABLED) return;
-  const q = loadPendingScores();
-  if (!q.length) return;
-  const left = [];
-  for (const s of q) {
-    const r = await submitScore(s);
-    if (!r.ok) left.push(s);
-  }
-  savePendingScores(left);
+  if (!flushing) flushing = (async () => {
+    for (const score of loadPendingScores()) {
+      const result = await submitScore(score);
+      if (result.ok || result.unranked) {
+        savePendingScores(loadPendingScores().filter(s => score.runHash ? s.runHash !== score.runHash : s.queuedAt !== score.queuedAt));
+      }
+    }
+  })().finally(() => { flushing = null; });
+  return flushing;
 }

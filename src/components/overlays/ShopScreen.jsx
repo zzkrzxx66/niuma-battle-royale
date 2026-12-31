@@ -1,7 +1,10 @@
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useCallback } from 'react';
 import { SHOP_ITEMS, loadShopUpgrades, getUpgradeLevel, purchaseUpgrade } from '../../game/data/shop.js';
 import { ACHIEVEMENTS, loadAchievements, saveAchievements } from '../../game/data/achievements.js';
 import { loadGold } from '../../game/core.js';
+
+const priority = ['start_weapon', 'extra_card'];
+const catalog = [...priority.map(id => SHOP_ITEMS.find(item => item.id === id)), ...SHOP_ITEMS.filter(item => !priority.includes(item.id))];
 
 export default function ShopScreen({ onClose }) {
   const [gold, setGold] = useState(() => loadGold());
@@ -38,17 +41,17 @@ export default function ShopScreen({ onClose }) {
   return (
     <div className="overlay">
       <div className="overlay-body">
-        <div className="paper" style={{ width: 'min(720px, 96vw)' }}>
+        <div className="paper shop-sheet">
           <div className="doc-no">员工福利商店 · 凭金币消费</div>
           <h2>💰 福利商店</h2>
-          <div className="stamp" style={{ borderColor: '#ffcf33', color: '#ffcf33', fontSize: '11px' }}>
+          <div className="stamp" style={{ borderColor: 'var(--stamp)', color: 'var(--stamp)', fontSize: '11px' }}>
             余额<br /><b style={{ fontSize: '16px' }}>{gold}</b><br />金币
           </div>
-          <div className="sub">永久升级，购买后每局自动生效。金币通过击杀敌人和无尽模式获得。</div>
+          <div className="sub">攒金币换自选武器或更多选卡机会。永久福利仅用于经典与无尽。</div>
           <hr />
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginTop: '8px' }}>
-            {SHOP_ITEMS.map(item => {
+            {catalog.map(item => {
               const lv = getUpgradeLevel(upgrades, item.id);
               const maxed = lv >= item.max;
               const cost = maxed ? 0 : item.cost[lv];
@@ -65,7 +68,7 @@ export default function ShopScreen({ onClose }) {
                     <span style={{ fontSize: '18px' }}>{item.icon}</span>
                     <b style={{ fontSize: '13px', color: 'var(--ink)' }}>{item.name}</b>
                   </div>
-                  <div style={{ fontSize: '10px', color: '#666', margin: '3px 0', lineHeight: 1.3 }}>
+                  <div style={{ fontSize: '12px', color: '#504d44', margin: '3px 0', lineHeight: 1.3 }}>
                     {item.desc}
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '4px' }}>

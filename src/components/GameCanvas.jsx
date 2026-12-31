@@ -24,15 +24,24 @@ export default function GameCanvas() {
     fit();
     addEventListener('resize', fit);
 
-    let raf, lastT = 0, notifyT = 0;
+    const step = 1 / 60;
+    let raf, lastT, notifyT = 0, debt = 0, lastState;
     const loop = t => {
       raf = requestAnimationFrame(loop);
-      const dt = Math.min(.033, (t - lastT) / 1000 || .016);
+      const state = getState();
+      const dt = lastT == null ? 0 : Math.min(.1, (t - lastT) / 1000);
       lastT = t;
-      if (getState() === 'playing') update(dt);
-      render(ctx);
-      notifyT += dt;
-      if (notifyT > .1) { notifyT = 0; bridge.notify(); }   // HUD 节流刷新
+      if (state === 'playing') {
+        debt += lastState === state ? dt : step;
+        while (debt >= step && getState() === 'playing') {
+          update(step);
+          debt -= step;
+        }
+        notifyT += dt;
+        if (notifyT >= .1) { notifyT %= .1; bridge.notify(); }
+      } else debt = 0;
+      if (state === 'playing' || state !== lastState) render(ctx);
+      lastState = state;
     };
     raf = requestAnimationFrame(loop);
     return () => { cancelAnimationFrame(raf); removeEventListener('resize', fit); };

@@ -1,9 +1,12 @@
-name: Build Android APK
+name: Build Android APK and AAB
 
 on:
   push:
     branches: [ main ]
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -12,6 +15,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -28,6 +33,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Run gameplay and browser tests
+        run: CHROMIUM_PATH="$(command -v google-chrome)" npm test
+
       - name: Build web assets
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
@@ -42,27 +50,63 @@ jobs:
         with:
           packages: 'platforms;android-36 build-tools;36.0.0'
 
-      - name: Generate debug keystore for release signing
-        run: |
-          mkdir -p ~/.android
-          keytool -genkey -v -keystore ~/.android/debug.keystore \
-            -storepass android -alias androiddebugkey -keypass android \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -dname "CN=Android Debug,O=Android,C=US"
-
-      - name: Build release APK
-        working-directory: android
-        run: ./gradlew assembleRelease --no-daemon -x lint
-
       - name: Build debug APK
         working-directory: android
-        run: ./gradlew assembleDebug --no-daemon -x lint
+        run: ./gradlew assembleDebug --no-daemon
 
-      - name: Upload APK artifacts
+      - name: Build release APK and Android App Bundle
+        id: release
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          version=$(node -p 'require("../package.json").version')
+          name="niuma-$version-release"
+          apk=app/build/outputs/apk/release/app-release.apk
+          aab=app/build/outputs/bundle/release/app-release.aab
+          if [[ -n "$ANDROID_KEYSTORE_BASE64" ]]; then
+            umask 077
+            export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/niuma-release.jks"
+            trap 'rm -f "$ANDROID_KEYSTORE_PATH"' EXIT
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$ANDROID_KEYSTORE_PATH"
+            unset ANDROID_KEYSTORE_BASE64
+          elif [[ -n "$ANDROID_STORE_PASSWORD$ANDROID_KEY_ALIAS$ANDROID_KEY_PASSWORD" ]]; then
+            echo '::error::Partial release signing configuration. Missing ANDROID_KEYSTORE_BASE64.'
+            exit 1
+          else
+            name="$name-unsigned"
+            apk=app/build/outputs/apk/release/app-release-unsigned.apk
+            echo '::notice::No release keystore configured. Sign the release artifacts before installation or distribution.'
+          fi
+          ./gradlew assembleRelease bundleRelease --no-daemon
+          if [[ -n "${ANDROID_KEYSTORE_PATH:-}" ]]; then
+            "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$apk"
+            jarsigner -verify "$aab"
+            keytool -printcert -jarfile "$aab" >/dev/null
+          fi
+          mkdir -p release-out
+          cp "$apk" "release-out/$name.apk"
+          cp "$aab" "release-out/$name.aab"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          cd release-out
+          sha256sum "$name.apk" "$name.aab" > "$name-SHA256.txt"
+
+      - name: Upload release APK, AAB and checksums
         uses: actions/upload-artifact@v4
         with:
-          name: niuma-battle-royale-apk
-          path: |
-            android/app/build/outputs/apk/release/*.apk
-            android/app/build/outputs/apk/debug/*.apk
+          name: ${{ steps.release.outputs.name }}
+          path: android/release-out/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: niuma-battle-royale-debug
+          path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
           retention-days: 30

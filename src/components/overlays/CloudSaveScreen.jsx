@@ -19,14 +19,15 @@ export default function CloudSaveScreen({ onClose }) {
   const seed = online.profile?.nickname || localStorage.getItem('niuma_nickname') || '匿名牛马';
   const [draft, setDraft] = useState(seed);
   const [msg, setMsg] = useState('');
+  const [confirm, setConfirm] = useState(null);
   const [busy, setBusy] = useState(false);
+  useEffect(() => { setConfirm(null); }, [online.cloudSave?.server_updated_at]);
   const inputRef = useRef(null);
   const composingRef = useRef(false);
 
   useEffect(() => {
-    // 仅在非输入中时同步服务端昵称到框内
-    if (!composingRef.current && online.profile?.nickname && online.profile.nickname !== draft) {
-      // 不强制覆盖用户正在编辑的内容：仅初始/空时同步
+    if (!composingRef.current && document.activeElement !== inputRef.current && online.profile?.nickname) {
+      setDraft(online.profile.nickname);
     }
   }, [online.profile?.nickname]);
 
@@ -50,19 +51,21 @@ export default function CloudSaveScreen({ onClose }) {
 
   const doUpload = async () => {
     setBusy(true);
+    setConfirm(null);
     setMsg('正在上传本地存档到云端……');
-    const r = await uploadCloudSave();
+    const r = await uploadCloudSave(confirm.revision);
     setBusy(false);
     setMsg(r.ok ? '上传成功：本地存档已覆盖云端。' : ('上传失败：' + (r.message || r.error?.message || '离线/未配置')));
   };
 
   const doDownload = async () => {
     setBusy(true);
+    setConfirm(null);
     setMsg('正在从云端下载存档……');
-    const r = await downloadCloudSave();
+    const r = await downloadCloudSave(confirm.revision);
     setBusy(false);
     if (r.ok) {
-      setMsg('下载成功：云端存档已写入本地。请返回主菜单刷新金币/图鉴。');
+      setMsg('已下载，余额和设置已更新。');
     } else {
       setMsg('下载失败：' + (r.message || r.error?.message || '云端暂无存档'));
     }
@@ -82,13 +85,15 @@ export default function CloudSaveScreen({ onClose }) {
   const cloudAt = online.cloudSave?.server_updated_at || online.cloudSave?.client_updated_at || null;
 
   return (
-    <div className="modal-back" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="modal-back" onMouseDown={e => { if (!busy && e.target === e.currentTarget) onClose(); }}>
       <div className="modal paper small-modal" onMouseDown={stopBubble} onTouchStart={stopBubble}>
-        <button className="close" onClick={onClose}>×</button>
+        <button className="close" disabled={busy} onClick={onClose}>×</button>
         <h2>云存档</h2>
         <div className="quote">
           状态：{online.configured ? (online.online ? '已连接' : '未连接') : '未配置 Supabase'}<br />
           玩家：{online.profile?.nickname || localStorage.getItem('niuma_nickname') || '匿名牛马'}<br />
+          {online.conflict && <b>两份进度不同，已暂停自动覆盖。<br /></b>}
+          本地 {localStorage.getItem('niuma_gold') || 0} 金币 · 云端 {online.cloudSave?.data?.gold ?? '—'} 金币<br />
           本地更新：{fmtTime(localAt)}<br />
           云端更新：{fmtTime(cloudAt)}<br />
           {online.lastError && <>提示：{online.lastError}<br /></>}
@@ -144,13 +149,18 @@ export default function CloudSaveScreen({ onClose }) {
         </div>
 
         <div className="btn-row" style={{ flexWrap: 'wrap' }}>
-          <button className="btn" disabled={busy} onClick={doUpload}>上传到云端</button>
-          <button className="btn ghost" disabled={busy} onClick={doDownload}>从云端下载</button>
+          <button className="btn" disabled={busy || !online.configured} onClick={() => setConfirm({ direction: 'upload', revision: cloudAt })}>上传到云端</button>
+          <button className="btn ghost" disabled={busy || !online.configured} onClick={() => setConfirm({ direction: 'download', revision: cloudAt })}>从云端下载</button>
           <button className="btn ghost" disabled={busy} onClick={reconnect}>重新连接</button>
         </div>
+        {confirm && <div className="quote" role="alert">
+          {confirm.direction === 'upload' ? '用本地进度覆盖云端？' : '用云端进度覆盖本地？'} 会在本机备份覆盖前的进度。
+          <div className="btn-row"><button className="btn" onClick={confirm.direction === 'upload' ? doUpload : doDownload}>确认覆盖</button>
+          <button className="btn ghost" onClick={() => setConfirm(null)}>取消</button></div>
+        </div>}
         {msg && <div className="tip-line">{msg}</div>}
         <div className="tip-line">
-          上传 = 用本地覆盖云端；下载 = 用云端覆盖本地。启动时也会自动取较新的一方。
+          {online.configured ? '每局结束后尝试同步。云端有新进度时请先核对，再选择上传或下载。' : '当前进度保存在此设备，清除应用数据或卸载可能丢失。'}
         </div>
       </div>
     </div>

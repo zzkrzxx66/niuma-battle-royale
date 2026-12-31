@@ -1,6 +1,6 @@
 # 《牛马大逃杀》项目文档索引
 
-文档基线：2026-07-12，仓库版本 `0.3.0`。本套文档以当前代码为事实来源；“已实现”“建议”“待定”三种状态不可混用。
+当前试玩版为 **0.6.0**，更新于 2026 年 12 月 30 日。先读[三阶段玩法与复测](./10-gameplay-0.6.md)，再按主题查阅设计文档。早期评审和原有设计目标保留原始版本背景。
 
 ## 阅读顺序
 
@@ -11,6 +11,10 @@
 5. [美术指导手册](./04-art-bible.md)：视觉支柱、色板、角色、场景、UI、特效与资产规格。
 6. [关卡设计文档](./05-ldd.md)：地图、空间语法、波次、缩圈、遭遇与可读性。
 7. [数值表](./06-balance-tables.md)：当前实现数值、公式、目标区间与调参规则。
+8. [反馈对照审计](./07-feedback-audit.md)：外部反馈 + GPT 改版评估与当前实现对照；路径 A（单机 AI 大逃杀）v0.4 收敛清单与工作量。
+9. [0.4 试玩评审](./08-playtest-review.md)记录问题、基线与测试方法。
+10. [0.5 优化与复测](./09-optimization-0.5.md)记录已改规则、实测结果和上线前待验证项。
+11. [0.6 玩法与复测](./10-gameplay-0.6.md)介绍经典三阶段、流派、复测方法和[逐局数据](./review-0.6/runs.csv)。
 
 ## 文档状态约定
 
@@ -25,6 +29,6 @@
 
 - 当前数值：`src/game/constants.js` 与 `src/game/data/*.js`。
 - 运行时规则：`src/game/core.js`。
-- 渲染与视觉：`src/game/render.js`、`src/game/sprites.js`、`src/styles.css`、`src/assets/`。
+- 渲染与视觉：`src/game/render.js`、`src/game/sprites.js`、`src/styles.css`、`src/flow.css`、`src/assets/`。
 - 在线服务：`src/online/` 与根目录 `supabase-light-online.sql`。
 - 本文档描述目标与约束；若实现变更，应在同一提交更新相应文档与数值表。

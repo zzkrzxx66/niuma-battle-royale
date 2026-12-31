@@ -6,11 +6,28 @@ import { rand, dist, dist2, clamp } from './utils.js';
 import { WEAPONS } from './data/weapons.js';
 import { wdef } from './data/weapons.js';
 import { CONSUMABLES } from './data/consumables.js';
-import { TECH, TECH_TIERS } from './data/tech.js';
-import { SPR, chipSprite, techSprite, FLOOR_TILES } from './sprites.js';
+import { SPR, chipSprite, FLOOR_TILES } from './sprites.js';
 import { mouse, touch } from './input.js';
-import { getG, getState, cam, maxHp, droneCount, getFireMode } from './core.js';
+import { preferences } from './preferences.js';
+import { chipTarget, isFoe, getG, getState, cam, maxHp, droneCount, getFireMode } from './core.js';
 import { HIFI, workerFrames } from './hifi.js';
+
+// 三种地毯沿横纵方向每 96 像素重复，缓存完整周期，保持纹理与世界坐标对齐。
+let carpet;
+function drawFloor(ctx) {
+  if (!carpet) {
+    const tile = document.createElement('canvas');
+    tile.width = tile.height = 96;
+    const g = tile.getContext('2d');
+    for (let y = 0; y < 3; y++) for (let x = 0; x < 3; x++) {
+      g.drawImage(FLOOR_TILES[(x + y) % 3], x * 32, y * 32);
+    }
+    carpet = ctx.createPattern(tile, 'repeat');
+  }
+  const size = Math.ceil(TUNE.world / 32) * 32;
+  ctx.fillStyle = carpet;
+  ctx.fillRect(0, 0, size, size);
+}
 
 export function render(ctx) {
   const G = getG(), state = getState();
@@ -20,19 +37,12 @@ export function render(ctx) {
   if (!G) return;
 
   ctx.save();
-  const shx = cam.shake ? rand(-cam.shake, cam.shake) : 0;
-  const shy = cam.shake ? rand(-cam.shake, cam.shake) : 0;
+  const shx = preferences.shake && cam.shake ? rand(-cam.shake, cam.shake) : 0;
+  const shy = preferences.shake && cam.shake ? rand(-cam.shake, cam.shake) : 0;
   const ox = Math.round(cam.x + shx), oy = Math.round(cam.y + shy);
   ctx.translate(-ox, -oy);
 
-  /* 地板 */
-  const tx0 = Math.floor(ox / 32), ty0 = Math.floor(oy / 32);
-  for (let ty = ty0; ty <= ty0 + Math.ceil(VIEW_H / 32); ty++) {
-    for (let tx = tx0; tx <= tx0 + Math.ceil(VIEW_W / 32); tx++) {
-      if (tx < 0 || ty < 0 || tx * 32 >= TUNE.world || ty * 32 >= TUNE.world) continue;
-      ctx.drawImage(FLOOR_TILES[(tx * 7 + ty * 13) % 3], tx * 32, ty * 32);
-    }
-  }
+  drawFloor(ctx);
   ctx.strokeStyle = '#0b0d12'; ctx.lineWidth = 6;
   ctx.strokeRect(3, 3, TUNE.world - 6, TUNE.world - 6);
 
@@ -44,37 +54,37 @@ export function render(ctx) {
     ctx.globalAlpha = 1;
   }
 
+  const z = G.zone;
+  const hasZone = !G.trial.active && G.mode !== 'endless';
+  const outside = hasZone && dist(G.player.x, G.player.y, z.cx, z.cy) > z.r;
+  const target = G.player.alive && !outside && chipTarget(G);
   /* 拾取物 */
   for (const p of G.pickups) {
+    if (p.x < ox - 65 || p.y < oy - 20 || p.x > ox + VIEW_W + 65 || p.y > oy + VIEW_H + 24) continue;
     const by = Math.sin(p.bob) * 1.5;
+    if (p === target) {
+      const x = Math.round(p.x), y = Math.round(p.y + by);
+      ctx.save(); ctx.translate(x, y); ctx.rotate(Math.PI / 4);
+      ctx.fillStyle = '#14161d'; ctx.fillRect(-8, -8, 16, 16);
+      ctx.lineWidth = 1.5; ctx.strokeStyle = '#ffcf33'; ctx.strokeRect(-8, -8, 16, 16);
+      ctx.restore();
+      ctx.fillStyle = '#ffcf33'; ctx.fillRect(x - 12, y - 25, 24, 11);
+      ctx.fillStyle = '#14161d'; ctx.font = 'bold 8px sans-serif';
+      ctx.fillText(G.player.weapon.lvl < 5 ? '同款' : '融合', x - 8, y - 17);
+    } else if (['chip', 'item'].includes(p.type)) {
+      ctx.fillStyle = '#0b0d12bf'; ctx.fillRect(Math.round(p.x) - 6, Math.round(p.y + by) - 6, 13, 13);
+    }
     if (p.type === 'chip') {
       ctx.drawImage(chipSprite(WEAPONS[p.id].color), Math.round(p.x - 4), Math.round(p.y - 4 + by));
-      if (p.lvl > 1) {
+      if (p !== target && p.lvl > 1) {
         ctx.font = '6px monospace'; ctx.fillStyle = '#ffcf33';
         ctx.fillText('Lv' + p.lvl, p.x - 5, p.y - 7 + by);
       }
       if (G.player.alive && dist2(p.x, p.y, G.player.x, G.player.y) < 70 * 70) {
         ctx.font = '7px monospace';
         const nm = WEAPONS[p.id].name;
-        ctx.fillStyle = '#000'; ctx.fillText(nm, p.x - nm.length * 3.5 + 1, p.y + 13 + by);
-        ctx.fillStyle = WEAPONS[p.id].color; ctx.fillText(nm, p.x - nm.length * 3.5, p.y + 12 + by);
-      }
-    } else if (p.type === 'tech') {
-      const t = TECH[p.id];
-      const tierInfo = TECH_TIERS[(p.tier || 1) - 1];
-      ctx.drawImage(techSprite(t.color), Math.round(p.x - 4), Math.round(p.y - 4 + by));
-      /* 高品级微光 */
-      if ((p.tier || 1) >= 2) {
-        ctx.globalAlpha = .35 + .2 * Math.sin(p.bob * 2);
-        ctx.strokeStyle = tierInfo.color;
-        ctx.beginPath(); ctx.arc(p.x, p.y + by, 7, 0, Math.PI * 2); ctx.stroke();
-        ctx.globalAlpha = 1;
-      }
-      if (G.player.alive && dist2(p.x, p.y, G.player.x, G.player.y) < 70 * 70) {
-        const nm = tierInfo.label + t.name;
-        ctx.font = '7px monospace';
-        ctx.fillStyle = '#000'; ctx.fillText(nm, p.x - nm.length * 3.5 + 1, p.y + 13 + by);
-        ctx.fillStyle = tierInfo.color || t.color; ctx.fillText(nm, p.x - nm.length * 3.5, p.y + 12 + by);
+        ctx.fillStyle = '#000'; ctx.fillText(nm, p.x - nm.length * 3.5 + 1, p.y + 20 + by);
+        ctx.fillStyle = WEAPONS[p.id].color; ctx.fillText(nm, p.x - nm.length * 3.5, p.y + 19 + by);
       }
     } else if (p.type === 'sample') {
       ctx.drawImage(SPR.flask, Math.round(p.x - 3), Math.round(p.y - 5 + by));
@@ -106,15 +116,47 @@ export function render(ctx) {
     ctx.fillStyle = '#c9c4b4'; ctx.fillRect(tx + 3, ty - 2, 3, 2);   // 出钉口
   }
 
+  const bossAI = G.boss?.alive && G.boss.bossAI;
+  if (bossAI?.stamp) {
+    const { x, y, r, delay } = bossAI.stamp;
+    ctx.save();
+    ctx.fillStyle = 'rgba(225,33,22,.36)'; ctx.strokeStyle = '#ff5945'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = '#ffe69c';
+    ctx.beginPath(); ctx.arc(x, y, r * (1 - bossAI.stampT / delay), 0, Math.PI * 2); ctx.stroke();
+    ctx.translate(x, y); ctx.rotate(-.2); ctx.fillStyle = '#861c18'; ctx.fillRect(-19,-9,38,18);
+    ctx.fillStyle = '#fff1c9'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('裁 员', 0, 4); ctx.restore();
+  }
+
   /* 单位 + 家具（按 y 排序） */
   const drawables = [];
-  for (const o of G.obstacles) drawables.push({ y: o.sy + 14, draw: () => ctx.drawImage(SPR[o.spr], o.sx, o.sy, 52, 32) });
-  for (const d of G.decor) drawables.push({ y: d.y + 12, draw: () => ctx.drawImage(SPR[d.spr], d.x, d.y) });
-  for (const u of G.units) if (u.alive) drawables.push({ y: u.y + 3, draw: () => drawUnit(ctx, G, u) });
+  const right = ox + VIEW_W, bottom = oy + VIEW_H;
+  for (const o of G.obstacles) {
+    if (o.sx + 52 < ox || o.sy + 32 < oy || o.sx > right || o.sy > bottom) continue;
+    drawables.push({ y: o.sy + 14, draw: () => ctx.drawImage(SPR[o.spr], o.sx, o.sy, 52, 32) });
+  }
+  for (const d of G.decor) {
+    const sprite = SPR[d.spr];
+    if (d.x + sprite.width < ox || d.y + sprite.height < oy || d.x > right || d.y > bottom) continue;
+    drawables.push({ y: d.y + 12, draw: () => ctx.drawImage(sprite, d.x, d.y) });
+  }
+  for (const u of G.units) {
+    if (!u.alive) continue;
+    // 给头顶信息和武器留出余量，保留大型敌人的远距招式预警。
+    if (!u.isBoss && !u.isElite && (u.x < ox - 100 || u.x > right + 100 || u.y < oy - 100 || u.y > bottom + 100)) continue;
+    drawables.push({ y: u.y + 3, draw: () => drawUnit(ctx, G, u) });
+  }
   drawables.sort((a, b) => a.y - b.y);
   for (const d of drawables) d.draw();
 
-  for (const p of G.projs) drawProj(ctx, G, p);
+  // 先画己方和特效，危险弹放在最上层。
+  const danger = [];
+  for (const p of G.projs) {
+    if (p.x < ox - 16 || p.x > ox + VIEW_W + 16 || p.y < oy - 16 || p.y > oy + VIEW_H + 16) continue;
+    if (isFoe(p.owner, G.player)) danger.push(p);
+    else drawProj(ctx, G, p);
+  }
   for (const f of G.fx) drawFx(ctx, f);
 
   for (const p of G.parts) {
@@ -124,24 +166,31 @@ export function render(ctx) {
   }
   ctx.globalAlpha = 1;
 
+  for (const p of danger) {
+    ctx.fillStyle = '#2d0b11'; ctx.strokeStyle = '#ff715c'; ctx.lineWidth = 1.25;
+    ctx.beginPath(); ctx.arc(p.x, p.y, Math.max(3, p.r + 1), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    drawProj(ctx, G, p);
+  }
+
   /* 裁员红线 */
-  const z = G.zone;
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(ox - 20, oy - 20, VIEW_W + 40, VIEW_H + 40);
-  ctx.arc(z.cx, z.cy, z.r, 0, Math.PI * 2, true);
-  ctx.fillStyle = 'rgba(255, 60, 60, .13)';
-  ctx.fill();
-  ctx.restore();
-  ctx.strokeStyle = '#ff4f4f';
-  ctx.lineWidth = 1.5;
-  ctx.setLineDash([6, 4]);
-  ctx.beginPath(); ctx.arc(z.cx, z.cy, z.r, 0, Math.PI * 2); ctx.stroke();
-  ctx.setLineDash([]);
-  if (z.shrinking) {
-    ctx.strokeStyle = 'rgba(242,239,230,.4)';
-    ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.arc(z.toCx, z.toCy, z.toR, 0, Math.PI * 2); ctx.stroke();
+  if (hasZone) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(ox - 20, oy - 20, VIEW_W + 40, VIEW_H + 40);
+    ctx.arc(z.cx, z.cy, z.r, 0, Math.PI * 2, true);
+    ctx.fillStyle = 'rgba(255, 60, 60, .13)';
+    ctx.fill();
+    ctx.restore();
+    ctx.strokeStyle = '#ff4f4f';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath(); ctx.arc(z.cx, z.cy, z.r, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([]);
+    if (z.shrinking) {
+      ctx.strokeStyle = 'rgba(242,239,230,.4)';
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(z.toCx, z.toCy, z.toR, 0, Math.PI * 2); ctx.stroke();
+    }
   }
 
   /* 飘字 */
@@ -171,19 +220,13 @@ export function render(ctx) {
   }
   ctx.restore();
 
-  /* 屏幕边缘指示箭头：圈外指路 / Boss / 小Boss / 开局指芯片 */
+  /* 圈外优先引导逃生 */
   if (state === 'playing' && G.player.alive) {
-    if (!G.trial.active && dist(G.player.x, G.player.y, z.cx, z.cy) > z.r) edgeArrow(ctx, G, z.cx, z.cy, '#ff4f4f');
-    if (G.boss && G.boss.alive) edgeArrow(ctx, G, G.boss.x, G.boss.y, '#b665ff');
-    for (const u of G.units) if (u.alive && u.eliteTier === 2) edgeArrow(ctx, G, u.x, u.y, '#ff9440');
-    if (G.t < 25 && G.player.weapon.lvl === 1 && !G.player.weapon.leg) {
-      let pc = null, pd = Infinity;
-      for (const p of G.pickups) {
-        if (p.type !== 'chip') continue;
-        const d2 = dist2(p.x, p.y, G.player.x, G.player.y);
-        if (d2 < pd) { pd = d2; pc = p; }
-      }
-      if (pc) edgeArrow(ctx, G, pc.x, pc.y, '#ffcf33');
+    if (outside) edgeArrow(ctx, G, z.cx, z.cy, '#ff4f4f');
+    else {
+      for (const u of G.units) if (u.alive && u.eliteTier === 2) edgeArrow(ctx, G, u.x, u.y, '#ff9440');
+      if (G.boss?.alive) edgeArrow(ctx, G, G.boss.x, G.boss.y, '#b665ff');
+      if (target) edgeArrow(ctx, G, target.x, target.y, '#ffcf33');
     }
   }
 
@@ -203,9 +246,8 @@ export function render(ctx) {
   const pl = G.player;
   if (pl.alive) {
     const low = pl.hp < maxHp(pl) * .3;
-    const outside = dist(pl.x, pl.y, z.cx, z.cy) > z.r;
-    if (low || outside || pl.hurtT > 0) {
-      const a = Math.max(low ? .22 : 0, outside ? .18 + .08 * Math.sin(G.t * 6) : 0, pl.hurtT > 0 ? .3 : 0);
+    if (low || outside || preferences.flash && pl.hurtT > 0) {
+      const a = Math.max(low ? .22 : 0, outside ? .18 + (preferences.flash ? .08 * Math.sin(G.t * 6) : 0) : 0, preferences.flash && pl.hurtT > 0 ? .3 : 0);
       const grd = ctx.createRadialGradient(VIEW_W / 2, VIEW_H / 2, VIEW_H * .42, VIEW_W / 2, VIEW_H / 2, VIEW_H * .72);
       grd.addColorStop(0, 'rgba(255,50,50,0)');
       grd.addColorStop(1, `rgba(255,50,50,${a})`);
@@ -213,7 +255,7 @@ export function render(ctx) {
       ctx.fillRect(0, 0, VIEW_W, VIEW_H);
     }
     if (pl.curses.hallu > 0) {
-      ctx.fillStyle = `rgba(182,101,255,${.06 + .04 * Math.sin(G.t * 5)})`;
+      ctx.fillStyle = `rgba(182,101,255,${.06 + (preferences.flash ? .04 * Math.sin(G.t * 5) : 0)})`;
       ctx.fillRect(0, 0, VIEW_W, VIEW_H);
     }
   }
@@ -251,8 +293,13 @@ function drawUnit(ctx, G, u) {
   ctx.drawImage(spr, Math.round(-w / 2 * scale), Math.round(-(h - 3) * scale), Math.round(w * scale), Math.round(h * scale));
   ctx.restore();
 
+  if (u.isBoss && u.stunT <= 0 && u.bossAI.pieT <= .75 * u.bossAI.buff.rate) {
+    const radius = 18 + u.bossAI.pieT / u.bossAI.buff.rate * 24;
+    ctx.strokeStyle = '#ff8655'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(x, y - 4, radius, 0, Math.PI * 2); ctx.stroke();
+  }
   /* 受击白闪 */
-  if (u.hurtT > .06) {
+  if (preferences.flash && u.hurtT > .06) {
     ctx.globalAlpha = .5;
     ctx.fillStyle = '#fff';
     ctx.fillRect(x - w / 2 * scale, y - (h - 3) * scale + bob, w * scale, (h - 2) * scale);
@@ -362,6 +409,12 @@ function drawProj(ctx, G, p) {
   const x = Math.round(p.x), y = Math.round(p.y);
   ctx.fillStyle = p.color;
   switch (p.shape) {
+    case 'shield':
+      ctx.save(); ctx.translate(x, y); ctx.rotate(Math.atan2(p.vy, p.vx));
+      ctx.fillStyle = '#174468'; ctx.fillRect(-4, -9, 8, 18);
+      ctx.fillStyle = '#deffff'; ctx.fillRect(-3, -8, 6, 16);
+      ctx.fillStyle = '#38bcca'; ctx.fillRect(2, -7, 2, 14);
+      ctx.restore(); break;
     case 'diamond':
       ctx.fillRect(x - 1, y - 2, 2, 4); ctx.fillRect(x - 2, y - 1, 4, 2);
       break;
@@ -435,7 +488,7 @@ function edgeArrow(ctx, G, wx, wy, color) {
   ctx.save();
   ctx.translate(px, py);
   ctx.rotate(Math.atan2(dy, dx));
-  ctx.globalAlpha = .6 + .35 * Math.sin(G.t * 6);
+  ctx.globalAlpha = preferences.flash ? .78 + .2 * Math.sin(G.t * 6) : 1;
   ctx.fillStyle = '#000';
   ctx.beginPath(); ctx.moveTo(9, 1); ctx.lineTo(-4, -5); ctx.lineTo(-4, 7); ctx.closePath(); ctx.fill();
   ctx.fillStyle = color;
@@ -519,13 +572,16 @@ export function drawMinimap(mmCtx) {
   mmCtx.fillStyle = '#0c0e13';
   mmCtx.fillRect(0, 0, 54, 54);
   const z = G.zone;
-  mmCtx.strokeStyle = '#ff4f4f';
-  mmCtx.lineWidth = 1;
-  mmCtx.beginPath(); mmCtx.arc(z.cx * s, z.cy * s, z.r * s, 0, Math.PI * 2); mmCtx.stroke();
-  if (z.shrinking) {
-    mmCtx.strokeStyle = 'rgba(242,239,230,.5)';
-    mmCtx.beginPath(); mmCtx.arc(z.toCx * s, z.toCy * s, z.toR * s, 0, Math.PI * 2); mmCtx.stroke();
+  if (!G.trial.active && G.mode !== 'endless') {
+    mmCtx.strokeStyle = '#ff4f4f';
+    mmCtx.lineWidth = 1;
+    mmCtx.beginPath(); mmCtx.arc(z.cx * s, z.cy * s, z.r * s, 0, Math.PI * 2); mmCtx.stroke();
+    if (z.shrinking) {
+      mmCtx.strokeStyle = 'rgba(242,239,230,.5)';
+      mmCtx.beginPath(); mmCtx.arc(z.toCx * s, z.toCy * s, z.toR * s, 0, Math.PI * 2); mmCtx.stroke();
+    }
   }
+
   const pl = G.player;
   for (const u of G.units) {
     if (!u.alive || u.isPlayer) continue;
@@ -534,6 +590,11 @@ export function drawMinimap(mmCtx) {
     mmCtx.fillRect(u.x * s - (big ? 1.5 : .5), u.y * s - (big ? 1.5 : .5), big ? 3 : 1.5, big ? 3 : 1.5);
   }
   if (pl.alive) {
+    const target = chipTarget(G);
+    if (target) {
+      mmCtx.save(); mmCtx.translate(target.x * s, target.y * s); mmCtx.rotate(Math.PI / 4);
+      mmCtx.strokeStyle = '#ffcf33'; mmCtx.strokeRect(-1.5, -1.5, 3, 3); mmCtx.restore();
+    }
     mmCtx.fillStyle = '#ffcf33';
     mmCtx.fillRect(pl.x * s - 1, pl.y * s - 1, 2.5, 2.5);
   }

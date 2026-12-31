@@ -15,33 +15,37 @@ export default function TouchControls() {
   const hc = G && G.hoverChip;
   const canFuse = show && hc && pl.alive && !pl.weapon.leg && pl.weapon.lvl >= 5 && findRecipe(pl.weapon.id, hc.id);
 
-  const prevent = fn => e => { e.preventDefault(); fn(); };
+  const action = fn => ({
+    type: 'button',
+    onPointerDown: e => { e.preventDefault(); fn(); },
+    onClick: e => { if (e.detail === 0) fn(); },
+  });
 
   return (
     <>
       {show && (
         <div id="touch-ui">
-          <div className="tbtn" id="btn-pause-m" onTouchStart={prevent(togglePause)}>⏸</div>
+          <button className="tbtn" id="btn-pause-m" aria-label="暂停" {...action(togglePause)}>⏸</button>
           {hc && pl.alive && (
-            <div className={'tbtn' + (canFuse ? ' fuse' : '')} id="btn-interact-m"
+            <button className={'tbtn' + (canFuse ? ' fuse' : '')} id="btn-interact-m"
               style={{ display: 'flex' }}
-              onTouchStart={prevent(() => (canFuse ? playerFuse() : playerSwap()))}>
-              {canFuse ? '融合!' : '换枪'}
-            </div>
+              {...action(() => (canFuse ? playerFuse() : playerSwap()))}>
+              {canFuse ? '融合!' : pl.weapon.leg ? '弃传说' : '换枪'}
+            </button>
           )}
           {pl && pl.mods.dashCd > 0 && (
-            <div className={'tbtn' + (pl.dashT > 0 ? ' cd' : '')} id="btn-dash-m"
+            <button className={'tbtn' + (pl.dashT > 0 ? ' cd' : '')} id="btn-dash-m" aria-label="冲刺" disabled={pl.dashT > 0}
               style={{ display: 'flex' }}
-              onTouchStart={prevent(() => state === 'playing' && playerDash())}>
+              {...action(() => state === 'playing' && playerDash())}>
               {pl.dashT > 0 ? Math.ceil(pl.dashT) + 's' : '冲刺'}
-            </div>
+            </button>
           )}
           {pl && pl.active && (
-            <div className={'tbtn' + (pl.activeCd > 0 ? ' cd' : '')} id="btn-active-m"
+            <button className={'tbtn' + (pl.activeCd > 0 ? ' cd' : '')} id="btn-active-m" aria-label={ACTIVES[pl.active.id].name} disabled={pl.activeCd > 0}
               style={{ display: 'flex' }}
-              onTouchStart={prevent(() => state === 'playing' && castActive())}>
+              {...action(() => state === 'playing' && castActive())}>
               {pl.activeCd > 0 ? Math.ceil(pl.activeCd) + 's' : ACTIVES[pl.active.id].name.slice(0, 2)}
-            </div>
+            </button>
           )}
         </div>
       )}

@@ -1,12 +1,15 @@
 /* WebAudio 合成音效 */
+import { preferences, setPreference } from './preferences.js';
 let AC = null;
-let muted = false;
 let masterGain = null;
 let limiter = null;
 
-export const isMuted = () => muted;
-export function toggleMuted() { muted = !muted; return muted; }
-export function setMuted(v) { muted = v; }
+export const isMuted = () => preferences.muted;
+export function toggleMuted() { setMuted(!isMuted()); return isMuted(); }
+export function setMuted(v) {
+  setPreference('muted', !!v);
+  if (masterGain) masterGain.gain.value = v ? 0 : .85;
+}
 
 /* 供 bgm.js 接入同一条总线（复用限幅器），不新建 AudioContext */
 export const getAC = () => AC;
@@ -24,7 +27,7 @@ export function initAudio() {
       limiter.attack.setValueAtTime(.001, AC.currentTime);
       limiter.release.setValueAtTime(.1, AC.currentTime);
       masterGain = AC.createGain();
-      masterGain.gain.value = .85;
+      masterGain.gain.value = isMuted() ? 0 : .85;
       masterGain.connect(limiter);
       limiter.connect(AC.destination);
     }
@@ -37,8 +40,9 @@ export function initAudio() {
 const MAX_VOICES = 16;
 let activeVoices = 0;
 
-export function beep(f0, f1, dur, type = 'square', vol = .06) {
-  if (!AC || muted || !masterGain || activeVoices >= MAX_VOICES) return;
+export function beep(f0, f1, dur, type = 'square', vol = .06, alert = false) {
+  // 为出圈、月考和老板警报保留最后两个声部。
+  if (!AC || isMuted() || !preferences.effects || !masterGain || activeVoices >= MAX_VOICES - (alert ? 0 : 2)) return;
   try {
     const t = AC.currentTime;
     const o = AC.createOscillator(), g = AC.createGain();
@@ -47,7 +51,7 @@ export function beep(f0, f1, dur, type = 'square', vol = .06) {
     o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
     /* 极短线性淡入再进入指数衰减：避免方波/锯齿波从 0 瞬跳到满幅产生的"啪"声 */
     g.gain.setValueAtTime(.0001, t);
-    g.gain.linearRampToValueAtTime(vol, t + .004);
+    g.gain.linearRampToValueAtTime(vol * preferences.effects, t + .004);
     g.gain.exponentialRampToValueAtTime(.0001, t + dur);
     o.connect(g); g.connect(masterGain);
     activeVoices++;
@@ -95,8 +99,9 @@ export const SFX = {
   death: () => beep(400, 40, .55, 'sawtooth', .09),
   kill: throttled('kill', 18, () => beep(620, 160, .16, 'square', .05)),
   dash: () => beep(880, 1500, .08, 'sine', .045),
-  zone: () => { beep(175, 175, .28, 'square', .05); later(() => beep(175, 175, .28, 'square', .05), 380); },
-  boss: () => { beep(90, 45, .7, 'sawtooth', .1); later(() => beep(70, 40, .8, 'sawtooth', .1), 500); },
+  alert: () => beep(175, 175, .28, 'square', .05, true),
+  zone: () => { SFX.alert(); later(() => SFX.alert(), 380); },
+  boss: () => { beep(90, 45, .7, 'sawtooth', .1, true); later(() => beep(70, 40, .8, 'sawtooth', .1, true), 500); },
   explo: throttled('explo', 55, () => beep(160, 30, .3, 'sawtooth', .06)),
   deny: () => beep(200, 140, .12, 'square', .04),
 };

@@ -1,95 +1,52 @@
-import React, { useMemo } from 'react';
+import React from 'react';
+import { BUILDS } from '../../game/data/builds.js';
 import { TUNE } from '../../game/constants.js';
-import { fmtTime, randi, pick } from '../../game/utils.js';
-import { COPY } from '../../game/data/copy.js';
-import { getG, wpnName, startGame, backToMenu } from '../../game/core.js';
-import bossNative from '../../assets/boss_native.png';
+import { fmtTime } from '../../game/utils.js';
+import { getG, wpnName, restartGame, backToMenu } from '../../game/core.js';
 
-export default function EndScreen({ win }) {
-  const G = getG();
-  const pl = G.player;
-  const docNo = useMemo(() => randi(10000, 99999), []);
-  const techCount = Object.values(pl.tech).reduce((a, b) => a + b, 0);
-  const quote = win ? (G.winLine || pick(COPY.winLines)) : G.deathLine;
-  const isEndless = G.mode === 'endless';
-
-  return (
-    <div className="overlay">
-      <div className="overlay-body">
-        <div className="paper">
-          {isEndless ? (
-            <>
-              <div className="doc-no">加班记录 · 编号 OT-{docNo}</div>
-              <h2>加 班 倒 下</h2>
-              <div className="stamp" style={{ borderColor: '#ff9440', color: '#ff9440' }}>过劳<br />倒下</div>
-              <div className="sub">在无尽加班中撑到了第 {G.endlessWave} 波，最终倒在了工位上。</div>
-            </>
-          ) : win ? (
-            <>
-              <div className="doc-no">表彰文件 · 抄送全体（已离职）成员</div>
-              <h2>优秀员工证书</h2>
-              <div className="stamp" style={{ borderColor: '#c9a227', color: '#c9a227' }}>年度<br />卷王</div>
-              <div className="sub">在本季度大逃杀中表现"卓越"，特发此证，以资鼓励。</div>
-            </>
-          ) : (
-            <>
-              <div className="doc-no">编号 HR-{docNo} · 即日生效</div>
-              <h2>离 职 证 明</h2>
-              <div className="stamp">已优化</div>
-              <div className="sub">兹证明该牛马已完成本轮大逃杀的全部流程。</div>
-            </>
-          )}
-          <hr />
-          {isEndless ? (
-            <>
-              <div className="rank-big">第 {G.endlessWave} <small>波</small></div>
-              <table className="stat-table"><tbody>
-                <tr><td>存活时间</td><td>{fmtTime(G.t)}</td></tr>
-                <tr><td>击杀总数</td><td>{G.kills} 个</td></tr>
-                <tr><td>最终职级</td><td>LV.{pl.level}</td></tr>
-                <tr><td>随身武器</td><td>{wpnName(pl)}</td></tr>
-                <tr><td>装备模组</td><td>{techCount} 个</td></tr>
-                <tr><td>💰 获得金币</td><td style={{ color: '#ffcf33' }}>+{G.goldEarned}</td></tr>
-                {G.totalGold != null && <tr><td>💰 金币总余额</td><td style={{ color: '#ffcf33' }}>{G.totalGold}</td></tr>}
-              </tbody></table>
-            </>
-          ) : (
-            <>
-              <div className="rank-big">#{win ? 1 : G.playerRank}<small> / {TUNE.botCount + 1}</small></div>
-              <table className="stat-table"><tbody>
-                <tr><td>存活时间</td><td>{fmtTime(G.t)}</td></tr>
-                <tr><td>优化同事</td><td>{G.kills} 人</td></tr>
-                <tr><td>最终职级</td><td>LV.{pl.level}</td></tr>
-                <tr><td>随身武器</td><td>{wpnName(pl)}</td></tr>
-                <tr><td>装备模组</td><td>{techCount} 个</td></tr>
-              </tbody></table>
-            </>
-          )}
-          {!win && !isEndless && G.deathInfo && (
-            <div className="quote" style={{ borderLeftColor: 'var(--danger)' }}>
-              致命一击：被 {G.deathInfo.killer}{G.deathInfo.weapon ? ` 用 ${G.deathInfo.weapon}` : ''} 优化。
-              {G.deathInfo.remaining > 0 && G.deathInfo.remaining <= 3 ? ` 距离吃鸡只差 ${G.deathInfo.remaining} 人！` : ''}
-              {G.deathInfo.bossPct != null && G.deathInfo.bossPct <= 40 ? ` 老板只剩 ${G.deathInfo.bossPct}% 血了！` : ''}
-            </div>
-          )}
-          <div className="quote">{quote}</div>
-          {G.onlineScore && (
-            <div className="quote" style={{ borderLeftColor: G.onlineScore.ok ? '#2d9b63' : '#ff9440' }}>
-              联机成绩：{G.onlineScore.ok ? '已上传' : (G.onlineScore.queued ? '已加入待上传队列' : '离线未上传')} · 分数 {G.onlineScore.score || 0}
-              {G.onlineScore.suspicious ? ' · 标记复核' : ''}
-            </div>
-          )}
-          {G.newBest && !isEndless && <div className="stamp newbest">新纪录<br />NEW</div>}
-          {G.newEndlessBest && isEndless && <div className="stamp newbest">新纪录<br />NEW</div>}
-          {win && <div className="art-boss" style={{ backgroundImage: `url(${bossNative})` }} />}
-          <div className="btn-row">
-            <button className="btn" onClick={() => startGame(isEndless ? 'endless' : 'battle')}>
-              {isEndless ? '继续加班' : win ? '再上一天班' : '重新入职'}
-            </button>
-            <button className="btn ghost" onClick={backToMenu}>回到大厅</button>
-          </div>
-        </div>
-      </div>
+export default function EndScreen() {
+  const g = getG(), run = g.result, score = g.onlineScore;
+  const endless = run.mode === 'endless', daily = run.mode === 'daily';
+  const trial = g.trial.active, win = run.outcome === 'win';
+  const duel = run.duelTime != null;
+  const title = endless ? '加班记录' : trial ? '试用期未通过' : win ? '优秀员工证书' : duel ? '员工第一 · 决战失利' : '离职证明';
+  const reason = g.deathInfo;
+  const info = endless ? '无尽模式' : daily ? g.dailyChallenge.title + ' · ' + run.challengeDate : '经典大逃杀';
+  const exam = Math.max(0, Math.ceil(g.trial.waveT - TUNE.trialExamT(g.trial.wave)));
+  const tip = !Object.keys(g.player.subs).length ? '首升选一件自动副武器，留给贴身的琐事。'
+    : g.player.weapon.lvl === 1 ? '跟着金色菱形捡同款，先把主武器升到二级。' : '拉开距离，活到月底就能过关。考官可以不打。';
+  const money = run.goldEarned + run.achievementGold + run.dailyGold;
+  return <div className="overlay"><div className="overlay-body"><div className="paper receipt">
+    <div className="doc-no">{info}　 /　 人事部结算回执</div>
+    <h2>{title}</h2>
+    <div className="stamp">{win ? '已通关' : endless ? '已下班' : '未通关'}</div>
+    <div className="sub">{endless ? '到达第 ' + run.endlessWave + ' 波' : trial ? '第 ' + g.trial.wave + ' 月 · ' + (g.trial.bossThisWave ? '已进入月考' : '距月考 ' + exam + ' 秒') + ' · 暂无排名' :
+      <>同事排名 #{run.rank} / 20　·　{run.bossKilled ? '亲手击败老板' : g.bossDead ? '老板已被淘汰' : g.bossSpawned ? '老板尚未倒下' : '老板尚未入场'}</>}</div>
+    {!endless && !daily && <div className="recap">
+      <span>{!g.trial.months ? '免试' : trial ? '试用未过' : '已转正'}</span>
+      <span>{trial ? '待内卷' : '内卷 ' + fmtTime(Math.max(0, run.combatTime - (run.duelTime || 0)))}</span>
+      <span>{duel ? '决战 ' + fmtTime(run.duelTime) : '未进决战'}</span>
+    </div>}
+    <hr />
+    <div className="result-grid">
+      <section><small>存活时间</small><b>{fmtTime(run.surviveTime)}</b></section>
+      <section><small>{endless ? '清怪总数' : trial ? '清理琐事' : '淘汰同事'}</small><b>{trial ? run.eliminated.mobs : run.kills}</b></section>
+      <section><small>本局收入</small><b>+{money}</b></section>
     </div>
-  );
+    <table className="stat-table"><tbody>
+      <tr><td>最终装备 · LV.{run.level}</td><td>{wpnName(g.player)}</td></tr>
+      {!!run.builds.length && <tr><td>激活流派</td><td>{run.builds.map(id => BUILDS[id].name).join(' · ')}</td></tr>}
+      <tr><td>琐事 / 精英 / HR</td><td>{run.eliminated.mobs} / {run.eliminated.elites} / {run.eliminated.hr}</td></tr>
+      <tr><td>战斗与晋升 / 成就{daily && ' / 每日首胜'}</td><td>+{run.goldEarned} / +{run.achievementGold}{daily && ' / +' + run.dailyGold}</td></tr>
+      <tr><td>金币余额</td><td>{run.totalGold}</td></tr>
+    </tbody></table>
+    <div className="quote">{win ? g.winLine : <>倒在了「{reason?.killer || '未知'}」手里。{reason?.bossPct != null && <>老板剩余 {reason.bossPct}% 生命。</>}
+      {trial ? tip : duel ? '下一局，看到裁员章就变向。' : g.deathLine}</>}</div>
+    <div className="tip-line">{(g.newBest || g.newEndlessBest) && '打破个人纪录 · '}
+      {trial ? '试用期未计入榜单' : score ? <>{score.score} 分 · {score.ok ? score.suspicious ? '成绩待复核' : '已上传' : score.queued ? '联网后重试' : '本地成绩'}</> : '成绩结算中'}</div>
+    <div className="btn-row">
+      <button className="btn" onClick={restartGame}>{daily ? '再次挑战' : endless ? '继续加班' : win ? '再上一天班' : '重新入职'}</button>
+      <button className="btn ghost" onClick={backToMenu}>回到大厅</button>
+    </div>
+  </div></div></div>;
 }

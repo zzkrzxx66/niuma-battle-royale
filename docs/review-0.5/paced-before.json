@@ -1,0 +1,75 @@
+{
+  "columns": [
+    "p50",
+    "p95",
+    "mean"
+  ],
+  "report": [
+    {
+      "scenario": "20 workers",
+      "frames": 360,
+      "peakOtherUnits": 19,
+      "maxShots": 11,
+      "maxHR": 0,
+      "intervalMs": [
+        16.7,
+        16.8,
+        16.666
+      ],
+      "logicMs": [
+        0.4,
+        0.8,
+        0.428
+      ],
+      "drawMs": [
+        1.6,
+        1.8,
+        1.585
+      ]
+    },
+    {
+      "scenario": "boss and HR",
+      "frames": 360,
+      "peakOtherUnits": 5,
+      "maxShots": 20,
+      "maxHR": 2,
+      "intervalMs": [
+        16.7,
+        16.7,
+        16.666
+      ],
+      "logicMs": [
+        0.2,
+        0.3,
+        0.2
+      ],
+      "drawMs": [
+        1.3,
+        1.6,
+        1.379
+      ]
+    },
+    {
+      "scenario": "endless wave 20",
+      "frames": 360,
+      "peakOtherUnits": 37,
+      "maxShots": 5,
+      "maxHR": 0,
+      "intervalMs": [
+        16.7,
+        16.7,
+        16.712
+      ],
+      "logicMs": [
+        0.5,
+        0.7,
+        0.51
+      ],
+      "drawMs": [
+        1.6,
+        1.9,
+        1.618
+      ]
+    }
+  ]
+}

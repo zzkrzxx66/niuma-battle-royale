@@ -52,7 +52,7 @@ React App <─ useSyncExternalStore(bridge version)
 
 `menu | playing | levelup | paused | dead | win`
 
-`GameCanvas` 只在 `playing` 调用 `update(dt)`，任何 Overlay 状态都会冻结模拟。`dt` 最大限制为 0.033 秒，降低后台切回后的大步长穿透和爆发更新。
+`GameCanvas` 在 `playing` 下累积帧间时间，按 1/60 秒固定步进，每次最多累计 0.1 秒。离开前台会清除输入并暂停。暂停、晋升和结算时仅在切换状态后重绘战斗画布，HUD 以约 10 Hz 接收通知。
 
 ### 4.2 GameState
 
@@ -229,7 +229,7 @@ src/game/
 
 ### 11.2 版本与迁移
 
-云存档 bundle 当前 `version:1`。后续每次 schema 变化必须增加迁移函数：
+云存档当前为 `version:2`，支持读取 v1 和 v2。每日首胜按日期合并，下载前备份本地，确认覆盖前备份云端。后续迁移流程建议如下。
 
 ```text
 migrateSave(v1) -> v2
@@ -257,7 +257,7 @@ VITE_SUPABASE_ANON_KEY=...
 1. 获取 session；没有则匿名登录。
 2. upsert profile。
 3. 并行拉 profile、云存档、每日挑战。
-4. 比较更新时间，下载较新的云存档或上传本地存档。
+4. 比较上次同步版本和本地更新时间。遇到冲突请玩家选择。上传按读取版本做条件更新，防止并发覆盖。
 5. 标记 online 并冲刷待上传成绩。
 
 ### 12.3 当前限制
@@ -391,7 +391,9 @@ npm run build
 
 在玩家明确同意的前提下记录匿名局级数据：版本、模式、seed、试用期、局长、等级、武器、融合、技能 ID、死亡来源、Boss 出场/击杀时间、最低 FPS 档。不要上传逐帧位置或输入。
 
-## 20. 已知技术债清单
+## 20. 0.4 技术债基线
+
+本节保留原评估，已处理的条目与剩余验证范围见[0.5 复测说明](09-optimization-0.5.md)。
 
 | 优先级 | 项目 |
 |---|---|

@@ -1,33 +1,38 @@
 import React, { useMemo, useState } from 'react';
 import { DEX_SECTIONS, loadDex } from '../../game/data/dex.js';
+import { WEAPONS, LEGENDS, RECIPES, recipePartners } from '../../game/data/weapons.js';
+import { BUILDS } from '../../game/data/builds.js';
+import { SKILLS } from '../../game/data/skills.js';
+import { SUBS } from '../../game/data/subweapons.js';
+import { ACTIVES } from '../../game/data/actives.js';
+import { TECH } from '../../game/data/tech.js';
 
+const abilities = { ...Object.fromEntries(SKILLS.map(s => [s.id, s])), ...SUBS, ...ACTIVES, ...TECH };
+const sections = [...DEX_SECTIONS, { id: 'builds', name: '流派', source: BUILDS }];
+function Entry({ type, id, data, found }) {
+  if (type === 'builds') return <article><b>{data.name}</b><p>{data.effect}</p>
+    <small>{data.ids.map(k => abilities[k].name).join(' · ')}</small></article>;
+  const show = found || type === 'weapons' || type === 'legends';
+  return <article className={found ? '' : 'unknown'}>
+    <b>{show ? data.name : '???'}</b><small>{found ? '　已点亮' : '　未发现'}</small>
+    {show && <p>{data.pat || data.desc || data.tagline || 'HP ' + data.hp + ' / XP ' + data.xp}</p>}
+    {type === 'weapons' && recipePartners(id).map(({ partner, leg }) => <p key={leg}>+ {WEAPONS[partner].name} → {LEGENDS[leg].name}</p>)}
+    {type === 'legends' && RECIPES.filter(([, , leg]) => leg === id).map(([a, b]) => <p key={a+b}>{WEAPONS[a].name} + {WEAPONS[b].name}</p>)}
+  </article>;
+}
 export default function DexScreen({ onClose }) {
-  const [secId, setSecId] = useState('weapons');
+  const [sec, setSec] = useState(sections[0]);
   const dex = useMemo(() => loadDex(), []);
-  const sec = DEX_SECTIONS.find(s => s.id === secId) || DEX_SECTIONS[0];
-  const gotMap = dex[sec.id] || {};
-  const ids = Object.keys(sec.source);
-  const got = ids.filter(id => gotMap[id]).length;
-  return (
-    <div className="overlay"><div className="overlay-body"><div className="paper" style={{ width:'min(760px,96vw)' }}>
-      <div className="doc-no">公司资产盘点 · 图鉴收集</div><h2>📚 图鉴</h2>
-      <div className="sub">遇到/使用/融合后自动点亮。当前：{sec.name} {got}/{ids.length}</div><hr />
-      <div className="btn-row" style={{ marginTop: 4 }}>
-        {DEX_SECTIONS.map(s => {
-          const m = dex[s.id] || {}; const n = Object.keys(s.source).filter(id => m[id]).length;
-          return <button key={s.id} className={s.id === secId ? 'btn' : 'btn ghost'} onClick={() => setSecId(s.id)}>{s.name} {n}/{Object.keys(s.source).length}</button>;
-        })}
-      </div>
-      <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:6, maxHeight:'44vh', overflow:'auto', marginTop:8 }}>
-        {ids.map(id => {
-          const d = sec.source[id]; const ok = !!gotMap[id];
-          return <div key={id} style={{ border:'2px solid #000', background:ok?'#fff':'#d8d3c4', color:'var(--ink)', padding:7, opacity:ok?1:.65 }}>
-            <b style={{ fontSize:12 }}>{ok ? (d.name || id) : '???'}</b>
-            <div style={{ fontSize:9, color:'#666', lineHeight:1.35 }}>{ok ? (d.pat || d.desc || d.tagline || `HP ${d.hp || '-'} / XP ${d.xp || '-'}`) : '尚未发现'}</div>
-          </div>;
-        })}
-      </div>
-      <div className="btn-row"><button className="btn ghost" onClick={onClose}>返回大厅</button></div>
-    </div></div></div>
-  );
+  return <div className="overlay"><div className="overlay-body"><div className="paper archive">
+    <div className="doc-no">公司资产盘点　 /　 使用、遇见或融合后点亮</div><h2>图鉴</h2>
+    <nav>{sections.map(s => {
+      const ids = Object.keys(s.source), count = ids.filter(id => dex[s.id]?.[id]).length;
+      return <button key={s.id} className={s === sec ? 'btn' : 'btn ghost'} aria-pressed={s === sec} onClick={() => setSec(s)}>
+        {s.name}{s.id === 'builds' ? '' : ' ' + count + '/' + ids.length}</button>;
+    })}</nav>
+    <p>{sec.id === 'builds' ? '同流派任选两种能力激活效果，可混搭多个流派。' : ['weapons', 'legends'].includes(sec.id) ? '捡同款芯片升到 5 级，再靠近配方中的另一枚芯片融合。两种顺序都可以。' : sec.name + '记录'}</p>
+    <div key={sec.id} className="entries">{Object.entries(sec.source).map(([id, data]) =>
+      <Entry key={id} type={sec.id} id={id} data={data} found={dex[sec.id]?.[id]} />)}</div>
+    <div className="btn-row"><button className="btn ghost" onClick={onClose}>返回大厅</button></div>
+  </div></div></div>;
 }

@@ -1,0 +1,125 @@
+/* 入职登记、晋升和结算共用原来的纸张与印章颜色。 */
+.lobby-screen { background: radial-gradient(ellipse at 50% 42%, #3c3846, #141821 70%); }
+.punch { width: min(760px,95vw); padding: 24px 30px 17px; }
+.punch header, .draft-head, .choose-weapon { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.punch header { font: 13px var(--mono); color:#645b4d; padding-bottom:10px; border-bottom:1px dashed #aba38f; }
+.punch header b { color: #9e3020; font-size: 11px; }
+.balance { padding: 3px 12px; border-left: 4px solid var(--badge); font-weight: bold; background:#e8e0cc; color:var(--ink); }
+.cover { display: grid; grid-template-columns: 1fr 46%; align-items:center; gap:12px; padding-block:20px; }
+.cover h1 { font-size: clamp(32px, 5.3vw, 52px); letter-spacing: .055em; font-weight: 900; text-shadow: 3px 3px var(--badge); }
+.cover p { margin-top:12px; font-size: 16px; color:#473b32; letter-spacing: .04em; }
+.office-window { display: block; width:100%; border: 2px solid var(--ink); image-rendering:pixelated; box-shadow: 3px 3px #baad97; }
+.steps, .recap { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); background: var(--paper-dim); border-block:1px solid #bcb39e; padding-block:12px; }
+.steps > div { display:flex; align-items:center; justify-content:center; gap:11px; }
+.steps > div + div, .recap span + span { border-left:1px dashed #968a73; }
+.steps b { font: bold 22px var(--mono); color:#b02d20; }
+.steps strong, .steps small { display:block; }
+.steps small, .instructions { font-size:13px; color:#574d40; }
+.clock-in, .side-jobs, .punch footer { display:grid; gap:12px; margin-top:14px; }
+.clock-in { grid-template-columns: 1fr 23%; margin-top:21px; }
+.side-jobs { grid-template-columns: repeat(2, 1fr); }
+.punch .btn { padding-inline: 3px; font-size:16px; min-height:44px; }
+.clock-in .btn:first-child { font-size:23px; min-height:58px; }
+.clock-in small { font-size:13px; letter-spacing:1px; margin-left:10px; }
+.punch footer { grid-template-columns:repeat(5,1fr); gap:3px; padding-top:8px; border-top:1px dashed #aba38f; margin-top:20px; }
+.punch footer .btn { border: 0; box-shadow:none; font-size:14px; }
+.punch footer .btn:hover { background:var(--paper-dim); }
+.instructions { text-align:center; margin-top:6px; }
+.month-grid { display:grid; grid-template-columns:repeat(7,1fr); gap:6px; margin-block:16px; }
+.month-grid .btn, .archive nav .btn { font-size:13px; padding:8px 2px; letter-spacing:0; }
+.choose-weapon { font-size:14px; margin-top:10px; }
+.choose-weapon select { font-size:14px; padding:8px; }
+.shop-sheet { width:min(720px,96vw); }
+.shop-sheet .sub { padding-right:74px; }
+.archive { width:min(820px,96vw); }
+.archive nav { display:grid; grid-template-columns:repeat(5,1fr); gap:8px; margin:12px 0; }
+.entries { display:grid; grid-template-columns:1fr 1fr; gap:8px; overflow:auto; max-height:47vh; margin-top:10px; }
+.entries article { border:1px solid #958772; background:#fffcf5; padding:10px; font-size:14px; }
+.entries .unknown { background:#e5e0d4; }
+.entries b { color:#902e24; }
+.entries small { color:#564d43; font-size:12px; }
+.my-build { margin-top:10px; background:var(--paper-dim); padding:8px; font-size:14px; }
+.my-build summary { cursor:pointer; font-weight:bold; }
+.my-build p { margin-top:6px; }
+.recap { text-align:center; font-size:13px; margin-top:10px; padding-block:6px; }
+.draft { width:min(900px,96vw); }
+#levelup-cards { display:flex; flex-direction:row; }
+#levelup-cards .skill-card { display:flex; flex-direction:column; align-items:stretch; text-align:left; font-family: var(--sans); color: var(--ink); padding-bottom: 14px; }
+#levelup-cards .ready { background:#fff3cd; border-color:#a62e21; }
+#levelup-cards .k-no b { background:#323844; color:white; display:inline-block; padding:2px 5px; }
+#levelup-cards .k-key { top: 6px; right:6px; bottom:auto; }
+#levelup-cards .k-tag { padding-bottom:12px; }
+#levelup-cards .k-eff { margin-bottom:5px; }
+.combo { margin-top:auto; padding-top:9px; font-size:13px; line-height:1.5; border-top:1px dashed #ab9b82; }
+.combo b { color:#9e3020; }
+#objective { color:var(--badge); }
+.boss-copy { font:12px var(--sans); color:#e7c7ff; margin-top:3px; }
+.duel-intro { position:absolute; inset:0; background:#12131ac9; display:grid; place-items:center; text-align:center; font-family:var(--sans); }
+.duel-intro section { width:100%; background:#171720; border-block:2px solid #ffb849; padding:20px; }
+.duel-intro b { display:inline-block; font-size:clamp(20px,3vw,36px); letter-spacing:.08em; color:#ff725d; border:3px double; padding:4px 12px; transform: rotate(-3deg); }
+.duel-intro p { margin-block:14px 8px; }
+.duel-intro strong { color:var(--badge); }
+@media(max-height:610px), (max-width:700px) {
+  .punch { padding:14px 18px 9px; }
+  .punch header { font-size:11px; padding-bottom:4px; }
+  .cover { padding-block:8px; grid-template-columns:1fr 40%; }
+  .office-window { max-width: 240px; justify-self:end; }
+  .cover h1 { font-size:34px; }
+  .cover p { font-size:14px; margin-top:6px; }
+  .punch .btn { min-height:36px; font-size:14px; padding-block:4px; }
+  .clock-in, .side-jobs, .punch footer { margin-top:10px; }
+  .clock-in .btn:first-child { min-height:42px; font-size:18px; }
+  .steps { padding-block:5px; }
+  .steps strong { font-size:14px; }
+  .steps small, .instructions { font-size:11px; }
+  .punch footer { padding-top:3px; }
+  .instructions { margin-top:0; }
+  .archive nav { margin-block:6px; }
+  .archive nav .btn { font-size:12px; }
+  .entries { max-height:40vh; }
+  #levelup-cards .k-eff, .combo { font-size:12px; }
+  #levelup-cards .skill-card { padding:8px; }
+  #levelup-cards .k-tag { display:none; }
+  #levelup-cards .k-no { font-size:10px; }
+  #levelup-cards .k-key { position:static; display:none; }
+  .combo { padding-top:4px; }
+  .my-build { margin-top:5px; font-size:12px; padding:5px; }
+  .duel-intro p, .duel-intro strong { font-size:14px; }
+}
+@media(max-height:410px) {
+  .office-window { max-width: min(205px, 50vh); }
+  .punch { padding:10px 14px 6px; }
+  .punch footer .btn { min-height:32px; font-size:13px; }
+  .cover { padding-block:6px; }
+  .cover h1 { font-size:30px; }
+  .cover p { font-size:13px; }
+  .steps > div { gap:7px; }
+  .steps b { font-size:17px; }
+  .instructions { display:none; }
+  .clock-in, .side-jobs, .punch footer { margin-top:8px; }
+  .entries { max-height:36vh; }
+}
+@media(max-width:540px) {
+  .cover { grid-template-columns: 1fr; text-align:center; }
+  .office-window { width:100%; justify-self:center; }
+  .steps > div { flex-direction:column; text-align:center; gap:2px; }
+  .archive nav { grid-template-columns:repeat(3,1fr); }
+  #levelup-cards { flex-direction:column; }
+  .entries { grid-template-columns:1fr; }
+  .month-grid { grid-template-columns:repeat(4, 1fr); }
+  .clock-in small { display:none; }
+}
+.large-type #levelup-cards :is(.k-eff, .combo) { font-size:15px; }
+
+@media (max-height: 430px) {
+  .receipt { padding: 10px 16px 9px; }
+  .receipt .doc-no { margin-bottom: 3px; }
+  .receipt .recap { margin-top:5px; padding-block:3px; }
+  .receipt .stat-table td { padding-block:1px; }
+  .receipt .quote { margin-top:4px; padding-block:0; }
+  .receipt .tip-line { margin-top:3px; }
+  .receipt .btn-row { margin-top:6px; }
+  .receipt hr { display:none; }
+  .receipt .result-grid { margin-top:4px; }
+  .receipt .result-grid section { padding-block:2px; }
+}

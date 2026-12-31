@@ -1,17 +1,20 @@
+import { preferences } from './preferences.js';
 /* =====================================================================
  * 游戏引擎核心：对局状态 / 单位 / 武器 / 战斗 / AI / 缩圈 / Boss / 野怪 / 拾取
  * 不直接操作 DOM —— 一切 UI 通过 bridge 事件与版本号通知 React
  * ===================================================================== */
+import { BUILDS, buildKey, buildProgress, hasAbility } from './data/builds.js';
 import { TUNE } from './constants.js';
-import { rand, randi, pick, clamp, lerp, dist, dist2, shuffle, distToSeg } from './utils.js';
-import { WEAPONS, MAIN_WEAPON_IDS, LEGENDS, findRecipe, recipePartner, wdef } from './data/weapons.js';
+import { clamp, lerp, dist, dist2, distToSeg } from './utils.js';
+import { WEAPONS, MAIN_WEAPON_IDS, LEGENDS, findRecipe, recipePartners, wdef } from './data/weapons.js';
 import { SKILLS } from './data/skills.js';
 import { CONSUMABLES } from './data/consumables.js';
-import { TECH, PLAYER_ONLY_TECH, TECH_TIERS, DISTILLS, CURSES, ELITES, ELITE_T1, ELITE_T2 } from './data/tech.js';
+import { TECH, DISTILLS, CURSES, ELITES, ELITE_T1, ELITE_T2 } from './data/tech.js';
 import { MOBS, waveComp } from './data/mobs.js';
 import { SUBS, MAX_SUB_SLOTS } from './data/subweapons.js';
 import { ACTIVES } from './data/actives.js';
 import { EVOLUTIONS } from './data/evolutions.js';
+import { isLiveDraftable } from './data/contentPolicy.js';
 import { COPY } from './data/copy.js';
 import { SHOP_ITEMS, loadShopUpgrades, purchaseUpgrade, computeUpgrades } from './data/shop.js';
 import { ACHIEVEMENTS, loadAchievements, saveAchievements, loadStats, saveStats, addStat, setStatMax } from './data/achievements.js';
@@ -20,11 +23,16 @@ import { EVENTS } from './data/events.js';
 import { SPR, workerSprite, SHIRT_COLORS } from './sprites.js';
 import { SFX, beep, later, cancelPendingSfx, initAudio } from './audio.js';
 import { BGM } from './bgm.js';
-import { keys, mouse, touch, handlers, IS_TOUCH } from './input.js';
+import { keys, mouse, touch, handlers, clearInput } from './input.js';
 import * as bridge from './bridge.js';
 import { submitScore, uploadCloudSave } from '../online/service.js';
-import { touchLocalSave } from '../online/localSave.js';
+import { defaultDailyChallenge, todayKey } from '../online/client.js';
+import { randomStream } from './random.js';
+import { touchLocalSave, claimDailyReward } from '../online/localSave.js';
 
+// 只有模拟消费这条随机序列。暂停页、相机及粒子绘制不会改变每日地图。
+let { random, rand, randi, pick, shuffle } = randomStream();
+let rules = {};
 /* ---------- 对外状态 ---------- */
 export let G = null;
 let state = 'menu';   // menu | playing | levelup | paused | dead | win
@@ -34,13 +42,14 @@ export const getState = () => state;
 function setState(s) {
   const prev = state;
   state = s;
-  if (s !== 'playing') cancelPendingSfx();   // 暂停/结算时掐掉尚未播出的延时音符
+  if (s !== 'playing') cancelPendingSfx();
+  if (s !== 'playing' && s !== 'levelup') clearInput();
   BGM.onStateChange(s, prev, G);
   bridge.notify();
 }
 
 export const cam = { x: 0, y: 0, shake: 0 };
-export function addShake(v) { cam.shake = Math.min(8, cam.shake + v); }
+export function addShake(v) { if (preferences.shake) cam.shake = Math.min(8, cam.shake + v); }
 
 /* ---------- 开火模式（桌面）：手动 / 自动开火 / 全托管 ——触控板玩家友好 ---------- */
 export const FIRE_MODES = ['手动', '自动开火', '全托管'];
@@ -49,15 +58,16 @@ try { fireMode = parseInt(localStorage.getItem('niuma_firemode') || '0', 10) || 
 export const getFireMode = () => fireMode;
 export function cycleFireMode() {
   fireMode = (fireMode + 1) % 3;
-  try { localStorage.setItem('niuma_firemode', String(fireMode)); } catch (e) { /* ignore */ }
+  try { localStorage.setItem('niuma_firemode', String(fireMode)); touchLocalSave(); } catch (e) { /* ignore */ }
   if (G && G.player.alive) addFloat(G.player.x, G.player.y - 22, `开火模式：${FIRE_MODES[fireMode]}`, '#ffcf33', 9, 1.3);
   bridge.notify();
 }
 
 function addFeed(text, hl) { bridge.emit('feed', { text, hl }); }
-function warn(text) { bridge.emit('warn', text); }
+function warn(text) { if (G) G.notice = { text, at: G.t }; }
 
 export function addFloat(x, y, text, color, size = 7, life = .8) {
+  if (!preferences.numbers && /^[-+]?(?:\d+(?:\.\d+)?|<0\.1)!?$/.test(String(text))) return;
   if (G) G.floats.push({ x, y, text, color, size, life, t: 0 });
 }
 export function addParts(x, y, color, n, spd = 60, life = .5) {
@@ -87,7 +97,7 @@ function defaultMods() {
 }
 
 /* "牛马"判定：参与大逃杀名次的普通打工人（试用期 PVP 锁定的保护对象） */
-const isWorker = u => u && !u.isBoss && !u.isHR && !u.isElite && !u.isMob;
+const isWorker = u => u && !u.isBoss && !u.isHR && !u.isElite && !u.isMob && !u.isSummon;
 
 /* 阵营判定：策反盟友、野怪互不为敌 */
 export function isFoe(a, b) {
@@ -95,21 +105,23 @@ export function isFoe(a, b) {
   if (a.allyOwner === b || b.allyOwner === a) return false;
   if (a.allyOwner && a.allyOwner === b.allyOwner) return false;
   if (a.isElite && b.isElite) return false;
+  if (G?.duelAt != null && (a.isBoss || a.isHR) && (b.isBoss || b.isHR)) return false;
   return true;
 }
 
 function makeUnit(name, x, y, opts = {}) {
+  const hp = Math.round((opts.hp || TUNE.botHp) * (opts.isPlayer || opts.friendly ? 1 : rules.enemyHpMul || 1));
   const shirt = opts.shirt || pick(SHIRT_COLORS);
   return {
     name, x, y, r: 5,
     isPlayer: !!opts.isPlayer, isBoss: !!opts.isBoss, isHR: !!opts.isHR,
-    hpBase: opts.hp || TUNE.botHp, hp: opts.hp || TUNE.botHp,
+    hpBase: hp, hp,
     spdBase: opts.spd || TUNE.playerSpeed * rand(.92, 1.02),
     shirt, spr: opts.isBoss ? SPR.boss : workerSprite(shirt),
     face: 1, walkT: 0, aim: 0,
     weapon: { id: opts.weaponId || 'chatgpt', lvl: 1, leg: null, cd: 0,
       charge: 0, charging: false, pillarT: 3, droneAng: rand(0, 6), droneCds: [0, 0, 0, 0] },
-    mods: defaultMods(), skills: {},
+    mods: defaultMods(), skills: {}, builds: {},
     xp: 0, level: 1, kills: 0,
     alive: true, hurtT: 0, standT: 0, stunT: 0, invulnT: 0,
     shield: 0, shieldT: 0, auraT: 0,
@@ -155,13 +167,16 @@ export const fireRateOf = u => {
 };
 export const speedOf = u => {
   let s = u.spdBase * u.mods.spd * (u.buffs.spdT > 0 ? u.buffs.spdM : 1);
+  if (!u.isPlayer && !u.isSummon && !u.allyOwner) s *= rules.enemySpeedMul || 1;
   if (u.mods.lowHpSpd && u.hp < maxHp(u) * .3) s *= 1 + u.mods.lowHpSpd;
+  if (u.builds.sprint && u.moveT >= 2) s *= 1.15;
   if (u.beamFiring) s *= .5;
   if (u.curses.overfit > 0) s *= .6;
   if (u.empowerT > 0) s *= 1.15;
   if (u.reviewBoostT > 0) s *= 1.15;   // 需求评审会光环
   if (G && G.activeEvent && G.activeEvent.id === 'leader_check' && isFoe(G.player, u)) s *= 1.2;
-  if (u.oaSlowT > 0) s *= .6;          // OA审批流公文包
+  if (u.paycheckT > 0) s *= .5;
+  else if (u.oaSlowT > 0) s *= .6;          // OA审批流公文包
   let slow = 1;
   for (const bz of G.burns) if (isFoe(bz.owner, u) && dist2(u.x, u.y, bz.x, bz.y) < bz.r * bz.r) slow = Math.min(slow, 1 - bz.slow);
   return s * slow;
@@ -171,23 +186,23 @@ export const speedOf = u => {
 function newGame(trialMonths = 0, mode = 'battle') {
   const W = TUNE.world;
   const g = {
-    mode,  /* 'battle' | 'endless' */
-    endlessWave: 0, endlessWaveT: 30, endlessBurstLeft: 0, endlessMobsAlive: 0,
-    goldEarned: 0,
+    rules, mode, directDamage: 0, duelAt: null, duelIntro: 0,
+    endlessWave: 0, endlessWaveT: 5, endlessBurstLeft: 0, endlessMobsAlive: 0,
+    goldEarned: 0, goldExact: 0, achievementGold: 0, dailyGold: 0,
+    eliminated: { workers: 0, mobs: 0, elites: 0, hr: 0, boss: 0 },
     eventT: rand(80, 110), activeEvent: null, activeEventT: 0, eventHistory: [],
-    /* 试用期：每月 30 秒一波杂鱼 + 一个月度考核小 Boss；期间同事互相无敌 */
+    /* 试用期：按月刷新杂鱼和考核官，转正后同事入场 */
     trial: { months: trialMonths, active: trialMonths > 0, wave: 0, waveT: .01, bossThisWave: true,
       bossOrder: shuffle(['ppt', 'meeting', 'intern', 'attendance']), cdWarned: false },   // 考核池只含无需同事在场的四位
     trialOffset: Array.from({ length: trialMonths }, (_, i) => TUNE.trialWaveT(i + 1)).reduce((a, b) => a + b, 0),
-    /* 割草流清场快：试用期越长，转正后的缩圈时间轴按比例前移 */
-    zonePhases: TUNE.zonePhases.map(p => ({ ...p, at: Math.round(p.at * (1 - trialMonths * .06)) })),
+    zonePhases: TUNE.zonePhases.map(p => ({ ...p })),
     trialXpEarned: 0, rerollCredits: 0, dryDrafts: 0,
     t: 0, endT: 0, units: [], projs: [], pickups: [], floats: [], parts: [], fx: [], burns: [],
     obstacles: [], decor: [],
     zone: { cx: W / 2, cy: W / 2, r: TUNE.zoneR0, phase: 0, shrinking: false,
       fromR: 0, toR: 0, fromCx: 0, fromCy: 0, toCx: 0, toCy: 0, shrinkT: 0, dps: 1 },
     kills: 0, playerRank: 0, bossSpawned: false, bossDead: false, boss: null, turrets: [],
-    chipT: 15, itemT: 12, techT: 20, eliteT: 35, minibossT: 95, pendingLevels: 0, hoverChip: null,
+    chipT: 15, itemT: 12, eliteT: 35, minibossT: 95, pendingLevels: 0, hoverChip: null,
     pityChipDone: false, pityT: 2, deathInfo: null, newBest: false,
     deathLine: '', winLine: '', freezeT: 0, streak: 0, lastKillT: undefined, heartT: 0,
   };
@@ -207,7 +222,7 @@ function newGame(trialMonths = 0, mode = 'battle') {
   for (let i = 0; i < 48; i++) {
     const x = rand(60, W - 80), y = rand(60, W - 80);
     if (dist2(x, y, W / 2, W / 2) < 160 * 160) continue;
-    g.decor.push({ x, y, spr: Math.random() < .6 ? 'plant' : 'cooler' });
+    g.decor.push({ x, y, spr: random() < .6 ? 'plant' : 'cooler' });
   }
 
   /* 玩家 + 机器人牛马 */
@@ -221,7 +236,9 @@ function newGame(trialMonths = 0, mode = 'battle') {
 
   const names = shuffle(COPY.botNames).slice(0, TUNE.botCount);
   const persPool = shuffle([...Array(6).fill('juan'), ...Array(9).fill('norm'), ...Array(4).fill('moyu')]);
-  if (trialMonths > 0) {
+  if (mode === 'endless') {
+    g.latentBots = null;
+  } else if (trialMonths > 0) {
     /* 试用期：同事还没到岗（转正日空降入场，届时按月数补发育） */
     g.latentBots = names.map((n, i) => ({ name: n, pers: persPool[i % persPool.length] }));
   } else {
@@ -243,15 +260,15 @@ function newGame(trialMonths = 0, mode = 'battle') {
   }
 
   /* 初始芯片：按武器数量自适应，保证每种至少 ~2 个 */
-  const chipCount = Math.max(30, MAIN_WEAPON_IDS.length * 2 + 6);
-  for (let i = 0; i < chipCount; i++) spawnChip(g, pick(wIds), 1);
+  const chipCount = Math.round(Math.max(30, MAIN_WEAPON_IDS.length * 2 + 6) * (rules.chipSpawnMul || 1));
+  for (let i = 0; i < chipCount; i++) spawnChip(g, wIds[i % wIds.length], 1);
   for (let i = 0; i < 16; i++) spawnItem(g);
-  for (let i = 0; i < 6; i++) spawnTech(g, pickTechId());
+
   return g;
 }
 function randPosInZone(g, margin = .88) {
   for (let tries = 0; tries < 30; tries++) {
-    const a = rand(0, Math.PI * 2), rr = Math.sqrt(Math.random()) * g.zone.r * margin;
+    const a = rand(0, Math.PI * 2), rr = Math.sqrt(random()) * g.zone.r * margin;
     const x = g.zone.cx + Math.cos(a) * rr, y = g.zone.cy + Math.sin(a) * rr;
     if (x > 40 && y > 40 && x < TUNE.world - 40 && y < TUNE.world - 40 &&
         !g.obstacles.some(o => x > o.x - 14 && x < o.x + o.w + 14 && y > o.y - 14 && y < o.y + o.h + 14)) return { x, y };
@@ -262,6 +279,39 @@ function spawnChip(g, id, lvl, x, y) {
   if (x === undefined) ({ x, y } = randPosInZone(g));
   g.pickups.push({ type: 'chip', id, lvl, x, y, bob: rand(0, 6) });
 }
+// 同款升级后自动切换到最近的可融合搭档。指引、地图和补给共用这条规则。
+export function chipTarget(g = G) {
+  const pl = g.player, w = pl.weapon;
+  if (w.leg || g.duelAt != null) return null;
+  let nearest = null, best = Infinity;
+  for (const p of g.pickups) {
+    if (p.dead || p.type !== 'chip') continue;
+    if (w.lvl < 5 ? p.id !== w.id : !findRecipe(w.id, p.id)) continue;
+    if (!g.trial.active && g.mode !== 'endless' && dist2(p.x, p.y, g.zone.cx, g.zone.cy) > g.zone.r ** 2) continue;
+    const d = dist2(p.x, p.y, pl.x, pl.y);
+    if (d < best) { best = d; nearest = p; }
+  }
+  return nearest;
+}
+function offerChip(g, first = false) {
+  const pl = g.player, w = pl.weapon;
+  if (w.leg || !pl.alive) return;
+  const current = chipTarget(g);
+  if (!first && current && dist(pl.x, pl.y, current.x, current.y) < 390) return;
+  const id = w.lvl < 5 ? w.id : pick(recipePartners(w.id)).partner;
+  const z = g.zone;
+  const toward = Math.atan2(z.cy - pl.y, z.cx - pl.x);
+  for (let i = 0; i < 25; i++) {
+    const a = toward + (first ? rand(-.18, .18) : rand(-1, 1)), r = first ? 94 : rand(215, 365);
+    const x = pl.x + Math.cos(a) * r, y = pl.y + Math.sin(a) * r;
+    if (dist(x, y, z.cx, z.cy) > z.r - 15 || g.obstacles.some(o => x > o.x - 15 && x < o.x + o.w + 15 && y > o.y - 15 && y < o.y + o.h + 15)) continue;
+    const old = g.pickups.find(p => p.type === 'chip' && p.id === id && p.lvl === 1 && dist(p.x, p.y, pl.x, pl.y) > 650);
+    if (old && !first && old !== current) Object.assign(old, { x, y });
+    else spawnChip(g, id, 1, x, y);
+    return;
+  }
+  if (!current) spawnChip(g, id, 1);
+}
 function spawnItem(g, id, x, y) {
   if (x === undefined) ({ x, y } = randPosInZone(g));
   g.pickups.push({ type: 'item', id: id || pick(Object.keys(CONSUMABLES)), x, y, bob: rand(0, 6) });
@@ -269,22 +319,6 @@ function spawnItem(g, id, x, y) {
 function spawnXp(g, x, y, amt) {
   g.pickups.push({ type: 'xp', amt, x: x + rand(-8, 8), y: y + rand(-8, 8), bob: rand(0, 6) });
 }
-/* 随机选一个模组 id（蒸馏为稀有权重） */
-function pickTechId() {
-  if (Math.random() < .08) return 'distill';
-  return pick(Object.keys(TECH).filter(k => k !== 'distill'));
-}
-/* 品级掉落：标准 60% / Pro 30% / Ultra 10%；elite=true 时上偏（35/40/25） */
-function rollTier(elite) {
-  const r = Math.random();
-  if (elite) return r < .35 ? 1 : r < .75 ? 2 : 3;
-  return r < .6 ? 1 : r < .9 ? 2 : 3;
-}
-function spawnTech(g, id, x, y, tier) {
-  if (x === undefined) ({ x, y } = randPosInZone(g));
-  g.pickups.push({ type: 'tech', id, tier: tier || rollTier(false), x, y, bob: rand(0, 6) });
-}
-
 /* ---------- 开火 ---------- */
 export function nearestUnit(x, y, range, filter) {
   let best = null, bd = range * range;
@@ -301,7 +335,7 @@ function nearPlayer(x, y) {
 
 function spawnBullet(u, a, opt = {}) {
   const def = wdef(u);
-  const spd = (opt.spd || def.spd || 300) * u.mods.bulletSpd;
+  const spd = opt.block ? opt.spd : (opt.spd || def.spd || 300) * u.mods.bulletSpd;
   G.projs.push({
     x: opt.x !== undefined ? opt.x : u.x, y: opt.y !== undefined ? opt.y : u.y - 4,
     vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, spd,
@@ -310,7 +344,7 @@ function spawnBullet(u, a, opt = {}) {
     hit: new Set(), owner: u,
     color: opt.color || def.color, shape: opt.shape || 'dot',
     dist: 0, maxDist: opt.exact ? opt.range : (opt.range || def.range || 250) * u.mods.range,
-    homing: (opt.homing || 0) + u.mods.homing, boom: opt.boom || null,
+    block: !!opt.block, homing: opt.block ? 0 : (opt.homing || 0) + u.mods.homing, boom: opt.boom || null,
     boomerang: opt.boomerang || null, zap: opt.zap || null, zapT: 0,
     stun: opt.stun || 0, fromBoss: !!u.isBoss, curse: opt.curse || null,
     onHitMark: opt.onHitMark || null,
@@ -333,11 +367,11 @@ function spawnBullet(u, a, opt = {}) {
   }
 }
 function fireBeam(u, a, len, width, dmg, color) {
-  const x2 = u.x + Math.cos(a) * len * u.mods.range, y2 = u.y + Math.sin(a) * len * u.mods.range;
+  const x2 = u.x + Math.cos(a) * len * u.mods.range, y2 = u.y - 4 + Math.sin(a) * len * u.mods.range;
   addFx({ type: 'beam', x1: u.x, y1: u.y - 4, x2, y2, w: width, color, life: .18 });
   for (const t of G.units) {
     if (!isFoe(u, t)) continue;
-    if (distToSeg(t.x, t.y, u.x, u.y, x2, y2) < width / 2 + t.r) applyDamage(t, dmg, u);
+    if (distToSeg(t.x, t.y, u.x, u.y - 4, x2, y2) < width / 2 + t.r) applyDamage(t, dmg, u);
   }
 }
 function chainZap(u, sx, sy, firstTarget, count, dmg, decay, stun = 0) {
@@ -357,7 +391,8 @@ function chainZap(u, sx, sy, firstTarget, count, dmg, decay, stun = 0) {
 
 function updateWeapon(u, dt, wantFire, aimA) {
   const w = u.weapon, def = wdef(u);
-  w.cd -= dt * fireRateOf(u);
+  const weaponDt = dt * fireRateOf(u) * (u.builds.rush ? 1.25 : 1);
+  w.cd -= weaponDt;
   u.aim = aimA;
   u.beamFiring = false;
   if (u.stunT > 0) return;
@@ -368,13 +403,13 @@ function updateWeapon(u, dt, wantFire, aimA) {
     const n = droneCount(u, def);
     w.droneAng += dt * 2;
     for (let i = 0; i < n; i++) {
-      w.droneCds[i] -= dt * fireRateOf(u);
+      w.droneCds[i] -= weaponDt;
       const da = w.droneAng + i * Math.PI * 2 / n;
       const dx = u.x + Math.cos(da) * 20, dy = u.y - 6 + Math.sin(da) * 20;
       if (w.droneCds[i] <= 0) {
         const t = nearestUnit(dx, dy, def.range, o => isFoe(u, o));
         if (t) {
-          w.droneCds[i] = (kind === 'drone' ? .8 : .85);
+          w.droneCds[i] = def.cd;
           /* 非玩家持有的自瞄炮台加散布，治「零误差自瞄秒杀玩家」 */
           spawnBullet(u, Math.atan2(t.y - dy, t.x - dx) + (u.isPlayer ? 0 : rand(-.12, .12)),
             { x: dx, y: dy, dmg: wpnDmg(u), spd: def.spd, range: def.range * 1.3,
@@ -427,8 +462,8 @@ function updateWeapon(u, dt, wantFire, aimA) {
   if (kind === 'charge') {
     if (wantFire && w.cd <= 0) {
       w.charging = true;
-      w.charge = Math.min(def.chargeT, w.charge + dt * fireRateOf(u));
-      if (u.isPlayer && Math.random() < dt * 8) addParts(u.x + Math.cos(aimA) * 10, u.y - 4 + Math.sin(aimA) * 10, def.color, 1, 30, .3);
+      w.charge = Math.min(def.chargeT, w.charge + weaponDt);
+      if (u.isPlayer && random() < dt * 8) addParts(u.x + Math.cos(aimA) * 10, u.y - 4 + Math.sin(aimA) * 10, def.color, 1, 30, .3);
     } else if (w.charging) {
       const p = w.charge / def.chargeT;
       const dmg = lerp(def.dmg, def.dmgMax, p) * Math.pow(1.3, w.lvl - 1) * u.mods.dmg;
@@ -450,14 +485,14 @@ function updateWeapon(u, dt, wantFire, aimA) {
       const off = Math.PI / 2;
       for (const side of [-1, 1]) {
         const ox = Math.cos(aimA + off) * 5 * side, oy = Math.sin(aimA + off) * 5 * side;
-        const x2 = u.x + ox + Math.cos(aimA) * 800, y2 = u.y + oy + Math.sin(aimA) * 800;
+        const x2 = u.x + ox + Math.cos(aimA) * 800, y2 = u.y - 4 + oy + Math.sin(aimA) * 800;
         addFx({ type: 'beam', x1: u.x + ox, y1: u.y - 4 + oy, x2, y2, w: 5, color: def.color, life: .1 });
         for (const t of G.units) {
           if (!isFoe(u, t)) continue;
-          if (distToSeg(t.x, t.y, u.x + ox, u.y + oy, x2, y2) < 4 + t.r) applyDamage(t, def.dmg * u.mods.dmg, u);
+          if (distToSeg(t.x, t.y, u.x + ox, u.y - 4 + oy, x2, y2) < 4 + t.r) applyDamage(t, def.dmg * u.mods.dmg, u);
         }
       }
-      if (u.isPlayer && Math.random() < .3) SFX.laser();
+      if (u.isPlayer && random() < .3) SFX.laser();
     } else if (wantFire) u.beamFiring = true;
     return;
   }
@@ -514,9 +549,9 @@ function updateWeapon(u, dt, wantFire, aimA) {
       spawnBullet(u, aimA, { shape: 'orb', r: 2.5 });
       break;
     case 'twin': {
-      const off = aimA + Math.PI / 2;
+      const off = aimA + Math.PI / 2, gap = def.gap / 2;
       for (const side of [-1, 1])
-        spawnBullet(u, aimA, { x: u.x + Math.cos(off) * 5 * side, y: u.y - 4 + Math.sin(off) * 5 * side, shape: 'star' });
+        spawnBullet(u, aimA, { x: u.x + Math.cos(off) * gap * side, y: u.y - 4 + Math.sin(off) * gap * side, shape: 'star' });
       break;
     }
     case 'gacha': {
@@ -563,12 +598,16 @@ function explodeAt(x, y, r, dmg, owner, color, burn) {
 }
 
 /* ---------- 伤害 / 诅咒 / 击杀 ---------- */
+function damageLabel(dmg) {
+  return dmg < .1 ? '<0.1' : dmg < 1 ? dmg.toFixed(1) : String(Math.round(dmg));
+}
 export function applyDamage(target, raw, attacker, opts = {}) {
   if (!target.alive || !G) return;
   if (target.invulnT > 0 && opts.cause !== 'zone') return;   // 画饼护盾挡不住裁员红线
   /* 试用期：同事之间互相无敌（PVE 照常） */
   if (G.trial.active && attacker && isWorker(attacker) && isWorker(target)) return;
-  if (target.mods.dodge && opts.cause !== 'zone' && Math.random() < target.mods.dodge) {
+  const dodge = target.mods.dodge + (target.builds.sprint && target.moveT >= 2 ? .15 : 0);
+  if (dodge && opts.cause !== 'zone' && random() < Math.min(.85, dodge)) {
     addFloat(target.x, target.y - 14, '甩锅！', '#9aa4b5', 6, .5);
     /* 已读不回学：闪避成功后短暂提速 */
     if (target.isPlayer && target.mods.dodgeBoost) {
@@ -578,27 +617,45 @@ export function applyDamage(target, raw, attacker, opts = {}) {
     return;
   }
   let dmg = raw * target.mods.dmgTaken;
+  if (attacker?.builds?.risk && attacker.hp < maxHp(attacker) / 2) dmg *= 1.5;
   if (target.vulnT > 0) dmg *= (1.2 + (target.vulnBonus || 0));   // 团建易伤 + 回收站冷静期加成
-  /* 牛马内战伤害衰减：机器人互卷是内耗（决赛圈内卷升级，避免僵局） */
-  if (attacker && attacker.bot && !attacker.isHR && attacker.allyOwner !== G.player &&
-      target.bot && !target.isHR) dmg *= G.zone.phase >= 4 ? .55 : .28;
+  // 经典模式前两圈保留搜集空间，交战系数按已开始的缩圈次数递增。
+  if (G.mode === 'battle' && !G.trial.active && G.duelAt == null && isWorker(target)) {
+    const p = G.zone.phase;
+    if (attacker?.bot && isWorker(attacker)) {
+      const scale = target.isPlayer ? [.08, .11, .17, .32, .46, .65] : [.026, .035, .052, .14, .35, .65];
+      dmg *= scale[p];
+    } else if (attacker?.isPlayer && target.bot && attacker.level > 1) {
+      dmg *= [.16, .20, .31, .58, .85, 1][p];
+    } else if (attacker?.isElite) dmg *= .6;
+  } else if (attacker?.bot && isWorker(attacker)) {
+    if (target.bot && isWorker(target)) dmg *= G.zone.phase >= 3 ? .55 : G.zone.phase >= 1 ? .24 : .14;
+    if (target.isPlayer) dmg *= G.zone.phase === 0 ? .28 + .24 * Math.min(1, G.t / G.zonePhases[0].at) : G.zone.phase === 1 ? .68 : .85;
+  }
   /* 持传说的机器人对玩家降额，治「进圈即被 0.6 秒开盒」的随机暴毙 */
   if (attacker && attacker.bot && !attacker.isHR && attacker.weapon.leg && target.isPlayer) dmg *= .65;
   let crit = false;
-  if (attacker && attacker.mods && attacker.mods.crit && Math.random() < attacker.mods.crit) {
+  if (attacker && attacker.mods && attacker.mods.crit && random() < attacker.mods.crit) {
     dmg *= 2; crit = true;
   }
   if (attacker && attacker.buffs && attacker.buffs.dmgT > 0) dmg *= attacker.buffs.dmgM;   // 季度考核倒计时 KPI压力等临时增伤
   /* 办公室政治：小概率给目标挂"内耗标记"，1.5秒后对最近另一敌人溅射本次伤害30% */
-  if (attacker && attacker.mods.workplacePolitics && Math.random() < attacker.mods.workplacePolitics) {
+  if (attacker && attacker.mods.workplacePolitics && random() < attacker.mods.workplacePolitics) {
     target.politicsT = 1.5; target.politicsDmg = dmg * .3; target.politicsOwner = attacker;
   }
   /* 线上响应术：移动中受到的伤害减免 */
   if (target.isPlayer && target.mods.onlineResponse && target.moveT > 2) dmg *= (1 - Math.min(.6, target.mods.onlineResponse));
+  if (target.builds.guard && !opts.reflected && attacker?.alive && isFoe(target, attacker) &&
+      opts.cause !== 'zone' && G.t >= (target.counterAt || 0) && dmg > 0) {
+    target.counterAt = G.t + 4;
+    target.shield += 8; target.shieldT = Math.max(target.shieldT, 4);
+    addFx({ type: 'bolt', pts: [{ x: target.x, y: target.y }, { x: attacker.x, y: attacker.y }], color: '#86eac3', life: .22 });
+    applyDamage(attacker, dmg * .8, target, { reflected: true });
+  }
   if (target.shield > 0) {
     const ab = Math.min(target.shield, dmg);
     target.shield -= ab; dmg -= ab;
-    addFloat(target.x, target.y - 14, `盾-${Math.round(ab)}`, '#6aa3ff', 6, .5);
+    addFloat(target.x, target.y - 14, `盾-${damageLabel(ab)}`, '#6aa3ff', 6, .5);
   }
   /* 重复造轮子任务：dmgTaken=.2 期间减伤80%持续生效，累计命中的折后伤害耗尽独立护盾计数后破防硬直 */
   if (target.mobShieldHp > 0 && !target.mobShieldBroken) {
@@ -613,7 +670,7 @@ export function applyDamage(target, raw, attacker, opts = {}) {
   if (dmg <= 0) return;
   /* 甩锅式反伤：受到的伤害一定概率完全转移给附近受控敌人（觉醒后概率更高，见下方常量） */
   if (target.isPlayer && target.mods.blameReflect && opts.cause !== 'zone' && !(attacker && attacker.isBoss)) {
-    if (Math.random() < target.mods.blameReflectPct) {
+    if (random() < target.mods.blameReflectPct) {
       const patsy = nearestUnit(target.x, target.y, 90, t => isFoe(target, t) && t.stunT > 0);
       if (patsy) {
         applyDamage(patsy, dmg * 1.5, attacker, { quiet: false });
@@ -634,9 +691,14 @@ export function applyDamage(target, raw, attacker, opts = {}) {
   if (attacker && attacker.isPlayer) attacker.lastDealT = G.t;   // 摸鱼申诉信：判定是否真的没输出
   /* 被优化了但我假装没看见（觉醒）：35%概率无视本次伤害，但仍完整走完结算流程（curse/vulnT等副作用不受影响），
      对Boss/小Boss的固定演出类攻击不生效 */
-  if (target.isPlayer && target.ignoreDmgT > 0 && !(attacker && (attacker.isBoss || attacker.eliteTier === 2)) && Math.random() < .35) {
+  if (target.isPlayer && target.ignoreDmgT > 0 && !(attacker && (attacker.isBoss || attacker.eliteTier === 2)) && random() < .35) {
     addFloat(target.x, target.y - 14, '已读不回', '#c9d4e4', 7, .6);
   } else {
+    // 免试和每日没有琐事经验。仅在首次升级前，以实际削减的同事生命值推进目标。
+    if (attacker?.isPlayer && attacker.alive && attacker.level === 1 && !G.trial.months && isWorker(target) && target.bot) {
+      G.directDamage += Math.max(0, Math.min(target.hp, dmg));
+      if (G.directDamage >= TUNE.firstDamageGoal) gainXp(attacker, TUNE.levelNeed(1) - attacker.xp);
+    }
     target.hp -= dmg;
   }
   target.hurtT = .15;
@@ -648,7 +710,7 @@ export function applyDamage(target, raw, attacker, opts = {}) {
       /* 回收站冷静期：眩晕命中后目标下一次受伤加成 */
       if (attacker.mods.stunPunish) target.vulnT = Math.max(target.vulnT, 2), target.vulnBonus = Math.max(target.vulnBonus, attacker.mods.stunPunish);
       /* 连坐制度：眩晕概率传染给附近另一敌人 */
-      if (attacker.mods.stunSpread && Math.random() < attacker.mods.stunSpread) {
+      if (attacker.mods.stunSpread && random() < attacker.mods.stunSpread) {
         const near = nearestUnit(target.x, target.y, 150, t => t !== target && isFoe(attacker, t));
         if (near) near.stunT = Math.max(near.stunT, opts.stun * .7);
       }
@@ -658,7 +720,7 @@ export function applyDamage(target, raw, attacker, opts = {}) {
   if (target.isPlayer) { addShake(2); SFX.hurt(); }
   const show = !opts.quiet && (target.isPlayer || (attacker && attacker.isPlayer) || nearPlayer(target.x, target.y));
   if (show) {
-    addFloat(target.x + rand(-4, 4), target.y - 16, String(Math.round(dmg)) + (crit ? '!' : ''),
+    addFloat(target.x + rand(-4, 4), target.y - 16, damageLabel(dmg) + (crit ? '!' : ''),
       crit ? '#ff8f5a' : target.isPlayer ? '#ff6a6a' : (attacker && attacker.isPlayer ? '#ffe27a' : '#c9c4b4'),
       (target.isPlayer ? 8 : 7) + (crit ? 2 : 0), .6);
     addParts(target.x, target.y - 6, '#ff6a6a', 3, 50, .3);
@@ -684,12 +746,12 @@ function killUnit(victim, killer, cause) {
     G.trial.revivedThisWave = true;
     victim.hp = maxHp(victim) * .6;
     victim.invulnT = 1.5;
-    victim.xp = Math.max(0, victim.xp - 10);
+    if (victim.level > 1) victim.xp = Math.max(0, victim.xp - 10);
     for (const m of G.units) {
       if (m.isMob && m.alive && dist2(m.x, m.y, victim.x, victim.y) < 130 * 130) m.alive = false;
     }
     for (const p of G.projs) if (dist2(p.x, p.y, victim.x, victim.y) < 130 * 130) p.dead = true;
-    addFloat(victim.x, victim.y - 22, '晕倒了…被同事扶起（扣半月薪水）', '#ffcf33', 8, 1.6);
+    addFloat(victim.x, victim.y - 22, victim.level === 1 ? '同事扶起了你 · 首升前免扣经验' : '同事扶起了你 · 经验最多扣 10', '#ffcf33', 8, 1.6);
     addFeed('你在工位晕倒，被同事扶到茶水间缓了缓', true);
     addParts(victim.x, victim.y, '#7ee08a', 16, 90, .6);
     SFX.hurt();
@@ -709,7 +771,7 @@ function killUnit(victim, killer, cause) {
   /* 已发送-撤回中：死亡50%概率原地"撤回"复活一次，不可再次触发，纯节奏/心理设计怪 */
   if (victim.isMob) {
     const mm = MOBS[victim.mobType];
-    if (mm.recallChance && !victim.recalled && Math.random() < mm.recallChance) {
+    if (mm.recallChance && !victim.recalled && random() < mm.recallChance) {
       victim.recalled = true;
       victim.hp = maxHp(victim);
       if (nearPlayer(victim.x, victim.y)) addFloat(victim.x, victim.y - 14, '消息撤回中…', '#6aa3ff', 7, .9);
@@ -729,20 +791,23 @@ function killUnit(victim, killer, cause) {
   if (victim.isMob) {
     const m = MOBS[victim.mobType];
     /* 需求变更单：打死分裂成两张小的；抄送轰炸：35%概率分裂出1只"已读不回"（splitChance/splitCount/splitInto 可选覆盖） */
-    if (m.split && !victim.isSplitChild && Math.random() < (m.splitChance ?? 1)) {
+    if (m.split && !victim.isSplitChild && random() < (m.splitChance ?? 1)) {
       const childType = m.splitInto || victim.mobType;
       for (let i = 0; i < (m.splitCount ?? 2); i++) spawnMob(childType, victim.x + rand(-10, 10), victim.y + rand(-10, 10), true, victim.mobMonth || 1);
       if (nearPlayer(victim.x, victim.y))
         addFloat(victim.x, victim.y - 14, childType === victim.mobType ? '需求又变了！' : '转发出去了！', '#7ac8ff', 6, .8);
     }
-    if (Math.random() < .15) spawnXp(G, victim.x, victim.y, 2);
+    if (random() < .15) spawnXp(G, victim.x, victim.y, 2);
     /* 地板咖啡豆：环境刮痧的对冲回复（割草游戏的地板鸡定律） */
-    if (Math.random() < .12) G.pickups.push({ type: 'heal', amt: 4, x: victim.x, y: victim.y, bob: rand(0, 6) });
+    if (random() < .12) G.pickups.push({ type: 'heal', amt: 4, x: victim.x, y: victim.y, bob: rand(0, 6) });
   } else if (victim.isElite) {
-    spawnTech(G, pickTechId(), victim.x, victim.y, rollTier(victim.eliteTier === 2));
+    // 精英直接给主武器所需芯片。满级且已融合时，掉落回复。
+    const w = G.player.weapon;
+    if (w.leg) spawnItem(G, 'iced_americano', victim.x, victim.y);
+    else spawnChip(G, w.lvl < 5 ? w.id : pick(recipePartners(w.id)).partner, 1, victim.x, victim.y);
     spawnXp(G, victim.x, victim.y, victim.eliteTier === 2 ? 20 : 10);
-    if (victim.eliteTier === 2) {   // 小 Boss 掉双倍模组（品级上偏）+ 消耗品
-      spawnTech(G, pickTechId(), victim.x + rand(-12, 12), victim.y + rand(-12, 12), rollTier(true));
+    if (victim.trialDeadline && killer?.isPlayer) { earnGold(4); warn('击败考核官 · 基础奖励 4 金币'); }
+    if (victim.eliteTier === 2) {
       spawnItem(G, undefined, victim.x + rand(-14, 14), victim.y + rand(-14, 14));
       addFeed(`小Boss ${victim.name} 被优化了`, !!(killer && killer.isPlayer));
       /* 亲手击杀 → 掉 AI 替身样本（公司用 AI 换员工，你用 AI 换同事） */
@@ -751,14 +816,19 @@ function killUnit(victim, killer, cause) {
         addFloat(victim.x, victim.y - 26, 'AI 替身样本掉落！', '#d9b3ff', 8, 1.4);
       }
     }
+  } else if (victim.isHR && G.duelAt != null) {
+    // 决战固定装备，清理增援给少量回复，不再出现换枪提示。
+    G.pickups.push({ type: 'heal', amt: 4, x: victim.x, y: victim.y, bob: rand(0, 6) });
   } else if (!victim.isPlayer && !victim.isBoss && !victim.isSummon) {
     if (victim.weapon.leg) spawnChip(G, victim.weapon.id, 5, victim.x, victim.y);
     else spawnChip(G, victim.weapon.id, victim.weapon.lvl, victim.x, victim.y);
-    if (Math.random() < .35) spawnItem(G, undefined, victim.x + rand(-14, 14), victim.y + rand(-14, 14));
+    if (random() < .35) spawnItem(G, undefined, victim.x + rand(-14, 14), victim.y + rand(-14, 14));
     spawnXp(G, victim.x, victim.y, 6);
   }
   if (victim.isBoss) {
     G.bossDead = true;
+    G.bossDeadAt = G.t;
+    G.bossByPlayer = !!killer?.isPlayer;
     for (const u of G.units) if (u.isHR && u.alive) { u.alive = false; addParts(u.x, u.y, '#9aa4b5', 10, 80, .5); }
     addFeed('老板 已毕业，HR 集体跑路', true);
     addShake(8);
@@ -780,18 +850,23 @@ function killUnit(victim, killer, cause) {
         if (nearPlayer(victim.x, victim.y)) addFloat(victim.x, victim.y - 20, `外包大军清空 +${bonus}经验`, '#ffcf33', 8, 1);
       }
     }
+    if (killer.isPlayer && !victim.isSummon) {
+      const category = victim.isMob ? 'mobs' : victim.isElite ? 'elites' : victim.isHR ? 'hr' : victim.isBoss ? 'boss' : 'workers';
+      G.eliminated[category]++;
+      G.kills = G.mode === 'endless' ? G.eliminated.mobs + G.eliminated.elites : G.eliminated.workers;
+      if (victim.isMob) discoverDex('mobs', victim.mobType);
+    }
     if (victim.isMob) {
       if (killer.isPlayer) SFX.hit();
       return;   // 杂鱼不进击杀数/连杀/播报
     }
     killer.kills++;
-    if (killer.mods.dropChance && Math.random() < killer.mods.dropChance)
+    if (killer.mods.dropChance && random() < killer.mods.dropChance)
       spawnItem(G, undefined, victim.x + rand(-10, 10), victim.y + rand(-10, 10));
     if (killer.isPlayer) {
-      G.kills++; SFX.kill();
-      addStat('kills', 1);
-      if (victim.isMob) discoverDex('mobs', victim.mobType);
-      if (victim.isBoss || victim.isHR) { addStat('bossKills', 1); checkAchievements(); }
+      SFX.kill();
+      if (isWorker(victim)) addStat('kills', 1);
+      if (victim.isBoss) { addStat('bossKills', 1); checkAchievements(); }
       earnGold(1);  /* 每杀一个得 1 金币 */
       G.freezeT = .07;
       if (G.t - (G.lastKillT === undefined ? -9 : G.lastKillT) < 3) G.streak++;
@@ -818,7 +893,7 @@ function killUnit(victim, killer, cause) {
   }
 
   if (victim.isPlayer) {
-    G.playerRank = aliveWorkers() + 1 + (G.latentBots ? G.latentBots.length : 0);
+    G.playerRank = G.trial.active || G.mode === 'endless' ? null : aliveWorkers() + 1;
     G.deathLine = pick(COPY.deathLines);
     /* 死亡回执：凶手、差距——最强的"再来一局"燃料 */
     G.deathInfo = {
@@ -834,7 +909,7 @@ function killUnit(victim, killer, cause) {
 }
 export function aliveWorkers() {
   /* 被策反的不算竞争者 */
-  return G.units.filter(u => u.alive && !u.isBoss && !u.isHR && !u.isElite && !u.isMob && !u.allyOwner).length;
+  return G.units.filter(u => u.alive && isWorker(u) && !u.allyOwner).length;
 }
 /* 某品牌芯片是否还可能拿到（场上有掉落，或有活着的持有者迟早会掉） */
 export function chipObtainable(id) {
@@ -851,22 +926,27 @@ export function gainXp(u, amt) {
     G.trialXpEarned = (G.trialXpEarned || 0) + amt * u.mods.xp;   // 记账：转正同事按此补发育
   }
   /* 商城永久经验加成 */
+  if (u.builds.wealth) amt *= 1.25;
   if (G && G.xpBonus && u.isPlayer) amt *= (1 + G.xpBonus);
   if (G && G.activeEvent && G.activeEvent.id === 'all_hands' && u.isPlayer) amt *= 1.2;
   u.xp += amt * u.mods.xp;
   while (u.xp >= TUNE.levelNeed(u.level)) {
     u.xp -= TUNE.levelNeed(u.level);
-    u.level++;
-    if (u.mods.levelHp) { u.hpBase += u.mods.levelHp; u.hp = Math.min(maxHp(u), u.hp + u.mods.levelHp); }
-    if (u.isPlayer) {
-      G.pendingLevels++;
-      SFX.levelup();
-      addFloat(u.x, u.y - 20, '升职了！', '#ffcf33', 9, 1);
-    } else {
-      const pool = SKILLS.filter(s => (u.skills[s.id] || 0) < s.max && (!s.valid || s.valid(u)));
-      if (pool.length) applySkill(u, pick(pool));
-      u.hp = Math.min(maxHp(u), u.hp + 15);
-    }
+    promote(u);
+  }
+}
+function promote(u) {
+  u.level++;
+  if (u.mods.levelHp) { u.hpBase += u.mods.levelHp; u.hp = Math.min(maxHp(u), u.hp + u.mods.levelHp); }
+  if (u.isPlayer) {
+    if (u.level === 2) { earnGold(3); warn('首次晋升 · 基础奖励 3 金币'); }
+    G.pendingLevels++;
+    SFX.levelup();
+    addFloat(u.x, u.y - 20, '升职了！', '#ffcf33', 9, 1);
+  } else {
+    const pool = SKILLS.filter(s => isLiveDraftable(s, u) && (u.skills[s.id] || 0) < s.max && (!s.valid || s.valid(u)));
+    if (pool.length) applySkill(u, pick(pool));
+    u.hp = Math.min(maxHp(u), u.hp + 15);
   }
 }
 export function applySkill(u, s) {
@@ -904,13 +984,13 @@ function useItem(u, id) {
       if (u.isPlayer) addFloat(u.x, u.y - 16, '奶茶到位，射速拉满', '#ff9edb', 8, .8);
       break;
     case 'boss_pie':
-      if (Math.random() < .5) {
+      if (random() < .5) {
         u.hp = Math.min(maxHp(u), u.hp + F(25));
         if (u.isPlayer) addFloat(u.x, u.y - 16, `真香 +${F(25)} HP`, '#7ee08a', 8, .8);
       } else if (u.isPlayer) addFloat(u.x, u.y - 16, '饼是画的', '#9aa4b5', 8, 1);
       break;
     case 'double_quota':
-      u.buffs.fireT = 6 * boost; u.buffs.fireM = 1.5;
+      u.buffs.fireT = 6 * boost; u.buffs.fireM = 2;
       if (u.isPlayer) addFloat(u.x, u.y - 16, '双倍配额，敞开用！', '#ffcf33', 9, 1);
       break;
     case 'reset_card': {
@@ -955,8 +1035,8 @@ function useItem(u, id) {
       break;
     case 'promote_letter':
       gainXp(u, F(100));
-      u.level++; u.xp = 0;
-      if (u.isPlayer) { addFloat(u.x, u.y - 16, '晋升！+100经验+1级', '#ffe27a', 10, 1.2); SFX.levelup(); }
+      promote(u); promote(u);
+      if (u.isPlayer) { addFloat(u.x, u.y - 16, '晋升！额外 +2 级', '#ffe27a', 10, 1.2); SFX.levelup(); }
       break;
     case 'overtime_4x':
       u.buffs.fireT = Math.max(u.buffs.fireT, 10 * boost); u.buffs.fireM = Math.max(u.buffs.fireM, 2);
@@ -982,37 +1062,32 @@ function useItem(u, id) {
       break;
     case 'final_paycheck':
       u.hp = Math.min(maxHp(u), u.hp + F(50));
-      for (const t of G.units) { if (isFoe(u, t)) t.oaSlowT = Math.max(t.oaSlowT, 5); }
+      for (const t of G.units) { if (isFoe(u, t)) t.paycheckT = 5; }
       if (u.isPlayer) addFloat(u.x, u.y - 16, '最终工资单！回血+全场减速', '#ffcf33', 10, 1.3);
       break;
   }
   if (u.isPlayer) SFX.pickup();
 }
 
-export function applyTechPickup(u, id, tier = 1) {
+// 原技术模组与普通被动共用审批单。每种只有一套效果，卡上直接给出下一层数值。
+export function applyTechPickup(u, id) {
   const t = TECH[id], m = u.mods;
-  const t3 = (a, b, c) => [a, b, c][tier - 1];   // 标准 / Pro / Ultra
+  if (!t || (!t.instant && (u.tech[id] || 0) >= t.max)) return;
   if (!t.instant) u.tech[id] = (u.tech[id] || 0) + 1;
   switch (id) {
-    case 'fewshot': m.multishot++; m.echoMult = Math.max(m.echoMult === 1 ? 0 : m.echoMult, t3(.6, .75, .9)); break;
-    case 'cot': m.pierce += t3(1, 1, 2); break;
-    case 'temp': m.crit += t3(.10, .14, .19); break;
-    case 'quant': { const v = t3(1.10, 1.15, 1.22); m.fireRate *= v; m.bulletSpd *= v; break; }
-    case 'attention': m.homing += t3(.8, 1.1, 1.5); break;
-    case 'kvcache': m.fireRate *= t3(1.08, 1.12, 1.18); break;
-    case 'finetune': { const v = t3(1.05, 1.08, 1.12); m.dmg *= v; m.fireRate *= v; m.spd *= t3(1.03, 1.05, 1.08); break; }
-    case 'ctxwin': m.range *= t3(1.18, 1.25, 1.35); break;
-    case 'sysprompt': m.sysPrompt = Math.max(m.sysPrompt, t3(10, 15, 22)); u.shield = Math.max(u.shield, t3(20, 30, 45)); u.shieldT = 12; break;
-    case 'rag': m.rag = Math.min(2, m.rag + 1); m.ragBoost = Math.max(m.ragBoost, t3(1, 1.15, 1.35)); break;
-    case 'inject': doInject(u, t3(12, 20, 30)); break;
-    case 'clear': doClear(u, t3(70, 95, 125), t3(22, 30, 42)); break;
+    case 'fewshot': m.multishot++; m.echoMult = .75; break;
+    case 'cot': m.pierce++; break;
+    case 'temp': m.crit += .15; break;
+    case 'quant': m.fireRate *= 1.15; m.bulletSpd *= 1.15; break;
+    case 'attention': m.homing += 1.1; break;
+    case 'kvcache': m.fireRate *= 1.12; break;
+    case 'finetune': m.dmg *= 1.08; m.fireRate *= 1.08; m.spd *= 1.08; break;
+    case 'ctxwin': m.range *= 1.25; break;
+    case 'sysprompt': m.sysPrompt = 30; u.sysT = 45; u.shield = Math.max(30, u.shield); u.shieldT = Math.max(u.shieldT, 12); break;
+    case 'rag': m.rag++; break;
+    case 'inject': doInject(u, 20); break;
+    case 'clear': doClear(u); break;
     case 'distill': grantDistill(u); break;
-  }
-  if (u.isPlayer && id !== 'distill') {
-    const tierInfo = TECH_TIERS[tier - 1];
-    addFloat(u.x, u.y - 18, `模组：${tierInfo.label}${t.name}`, tierInfo.color || t.color, tier === 3 ? 9 : 8, 1.1);
-    SFX.chip();
-    if (tier === 3) SFX.fuse();
   }
 }
 
@@ -1137,14 +1212,14 @@ function updatePersonaSkills(u, dt) {
 }
 
 /* ---------- 大模型蒸馏：随机获得一个 Boss/小Boss 技能弱化版 ---------- */
-function grantDistill(u) {
+function grantDistill(u, chosen) {
   const pool = Object.keys(DISTILLS).filter(k => !(u.distills && u.distills[k]));
   if (!pool.length) {
     gainXp(u, 50);
     if (u.isPlayer) addFloat(u.x, u.y - 18, '蒸馏已饱和 +50经验', '#9aa4b5', 7, .9);
     return;
   }
-  const k = pick(pool);
+  const k = pool.includes(chosen) ? chosen : pick(pool);
   u.distills = u.distills || {};
   u.dstT = u.dstT || {};
   u.distills[k] = true;
@@ -1231,7 +1306,27 @@ function doClear(u, radius = 95, dmg = 30) {
 }
 
 /* ---------- 主循环 ---------- */
+function updateVisuals(dt) {
+  cam.shake = Math.max(0, cam.shake - dt * 18);
+  for (const f of G.fx) f.t += dt;
+  G.fx = G.fx.filter(f => f.t < f.life);
+  for (const p of G.parts) { p.t += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= .92; p.vy *= .92; }
+  G.parts = G.parts.filter(p => p.t < p.life);
+  for (const f of G.floats) { f.t += dt; f.y -= 14 * dt; }
+  G.floats = G.floats.filter(f => f.t < f.life);
+}
+
 export function update(dt) {
+  if (!G || state !== 'playing' || G.result) return;
+  if (G.endT > 0 || G.winT !== undefined) { updateVisuals(dt); endChecks(dt); return; }
+  if (G.duelIntro > 0) {
+    G.duelIntro = Math.max(0, G.duelIntro - dt);
+    if (!G.duelIntro) {
+      spawnBoss();
+      if (G.pendingLevels > 0) openLevelup();
+    }
+    return;
+  }
   if (G.freezeT > 0) { G.freezeT -= dt; dt *= .15; }   // 击杀顿帧
   G.t += dt;
   BGM.refreshPlayingTrack(G);   // 试用期/正式大逃杀/老板战之间的 BGM 切轨，幂等，开销可忽略
@@ -1246,9 +1341,10 @@ export function update(dt) {
       tr.waveT = TUNE.trialWaveT(tr.wave);
       tr.bossThisWave = false;
       tr.revivedThisWave = false;   // 每月一次晕倒救济
-      warn(`📋 试用期第 ${tr.wave}/${tr.months} 个月：清完本月琐事，月末有考核`);
+      warn(tr.wave === 1 ? '跟金色菱形捡同款芯片 · 主武器升到 2 级' : '先清理琐事，活到月底即可过关');
       SFX.zone();
-      tr.burstLeft = waveComp(tr.wave).burst;   // 爆发波改为分批涌入（防开局合围秒杀）
+      tr.trickleT = tr.wave === 1 ? 7 : 4;
+      tr.burstLeft = tr.wave === 1 ? 6 : waveComp(tr.wave).burst;   // 爆发波改为分批涌入（防开局合围秒杀）
       tr.burstT = 0;
       /* 深夜加班灯：第2月起每月开局固定放2盏，静止环境怪，不进常规涓流池 */
       if (tr.wave >= 2) {
@@ -1273,15 +1369,15 @@ export function update(dt) {
         warn('🏃 KPI 追杀者盯上你了——甩不掉就是硬拼');
       }
     }
-    /* 分批放怪：每 0.5 秒 3 只，从稍远处涌来（成组怪一次性整组涌出，按组大小占用名额） */
+    /* 分批放怪：每批最多 3 只，从稍远处涌来（成组怪一次性整组涌出，按组大小占用名额） */
     if (tr.burstLeft > 0) {
       tr.burstT -= dt;
       if (tr.burstT <= 0 && G.player.alive) {
-        tr.burstT = .5;
+        tr.burstT = tr.wave === 1 ? 1.5 : .7;
         const comp = waveComp(tr.wave);
         for (let i = 0; i < 3 && tr.burstLeft > 0; i++) {
           const a = rand(0, Math.PI * 2), rr = rand(200, 380);
-          const type = pick(comp.types);
+          const type = tr.wave === 1 && i === 0 ? 'email' : pick(comp.types);
           const x = clamp(G.player.x + Math.cos(a) * rr, 30, TUNE.world - 30);
           const y = clamp(G.player.y + Math.sin(a) * rr, 30, TUNE.world - 30);
           if (MOBS[type].groupSize) { spawnMobGroup(type, x, y, tr.wave); tr.burstLeft -= MOBS[type].groupSize; }
@@ -1299,8 +1395,8 @@ export function update(dt) {
       const comp = waveComp(tr.wave);
       const aliveMobs = G.units.filter(u => u.isMob && u.alive).length;
       /* 考核 Boss 在场时小怪减半——Boss 战让位，别复合压死人 */
-      const cap = Math.floor(comp.cap * (bossAlive ? .5 : 1)) + (sprint ? 6 : 0);
-      let need = Math.min(cap - aliveMobs, 6);
+      const cap = Math.floor((tr.wave === 1 && G.t < 25 ? 8 : comp.cap) * (bossAlive ? .5 : 1)) + (sprint ? 6 : 0);
+      let need = Math.min(cap - aliveMobs, tr.wave === 1 ? 3 : 5);
       while (need > 0) {
         const a = rand(0, Math.PI * 2), rr = rand(300, 400);   // 从视野边缘涌入
         const type = pick(comp.types);
@@ -1310,10 +1406,12 @@ export function update(dt) {
         else { spawnMob(type, x, y, false, tr.wave); need--; }
       }
     }
-    /* 月中考核：第 12 秒在玩家身边刷本月小 Boss（每局顺序随机洗牌，血量随玩家等级插值；
+    /* 月末考核：按月考倒计时在玩家身边刷本月小 Boss（每局顺序随机洗牌，血量随玩家等级插值；
        月末自动下班——打不过可以拖，考核官永不跨月堆叠） */
     if (tr.wave >= 1 && !tr.bossThisWave && tr.waveT <= TUNE.trialExamT(tr.wave)) {
       tr.bossThisWave = true;
+      warn('活到月底即可 · 击败考官另奖 4 金币');
+      SFX.zone();
       const mb = spawnElite(tr.bossOrder[(tr.wave - 1) % tr.bossOrder.length], G.player, 1 + .06 * G.player.level);
       if (mb) mb.trialDeadline = G.t + 17;
     }
@@ -1331,7 +1429,7 @@ export function update(dt) {
       if (!busy) {
         tr.waveT = 3;
         gainXp(G.player, 10 + 5 * tr.wave);
-        addFloat(G.player.x, G.player.y - 22, '考核通过！提前发薪', '#7ee08a', 9, 1.3);
+        addFloat(G.player.x, G.player.y - 22, '提前清场 · 奖励经验', '#7ee08a', 9, 1.3);
         SFX.levelup();
       }
     }
@@ -1343,8 +1441,15 @@ export function update(dt) {
     /* 试用期结束：同事空降入场（带追赶发育） */
     if (tr.wave >= tr.months && tr.waveT <= 0) {
       tr.active = false;
+      G.trialOffset = G.t;
+      // 月考是额外目标，清除遗留的琐事、考官和攻击，保留本局构筑与拾取物。
+      clearField();
+      G.player.invulnT = Math.max(G.player.invulnT, 2);
+      G.player.hp = Math.min(maxHp(G.player), G.player.hp + 30);
+      addFloat(G.player.x, G.player.y - 24, '转正补给 · 回复 30 HP', '#7ee08a', 8, 1.2);
+      earnGold(5);
       spawnLateBots();
-      warn('📢 试用期结束，全体同事到岗——正式开卷！');
+      warn('已转正 · 在红线内活到最后，再挑战老板');
       addFeed('HR：全员转正述职即日开始，祝各位好运', true);
       SFX.boss(); addShake(5);
     }
@@ -1365,52 +1470,35 @@ export function update(dt) {
   }
 
   /* 补给刷新（决赛圈行政停止补货） */
-  if (G.zone.phase < 3) {
+  if (G.zone.phase < 3 && G.duelAt == null) {
     G.chipT -= dt;
     if (G.chipT <= 0) {
-      G.chipT = 12;
-      /* 智能芯片掉落：偏向玩家当前武器（30% 概率），其余从 v4.1 主武器池随机 */
-      if (G.pickups.filter(p => p.type === 'chip').length < 18) {
-        const pl = G.player;
-        let chipId;
-        if (pl && pl.alive && !pl.weapon.leg && pl.weapon.lvl < 5 && Math.random() < .30) {
-          chipId = pl.weapon.id;   /* 40% 掉玩家武器的芯片，帮升满级 */
-        } else {
-          chipId = pick(MAIN_WEAPON_IDS);
-        }
-        spawnChip(G, chipId, Math.random() < .25 ? 2 : 1);
-        /* 额外多掉一个，加速升级节奏 */
-        if (pl && pl.alive && !pl.weapon.leg && pl.weapon.lvl < 5 && Math.random() < .20) {
-          spawnChip(G, pl.weapon.id, 1);
-        }
-      }
+      G.chipT = 15 / (G.rules.chipSpawnMul || 1);
+      offerChip(G);
+      if (G.pickups.filter(p => p.type === 'chip').length < 22)
+        spawnChip(G, pick(MAIN_WEAPON_IDS), random() < .25 ? 2 : 1);
     }
     G.itemT -= dt;
     if (G.itemT <= 0) {
       G.itemT = (G.activeEvent && G.activeEvent.id === 'budget_cut') ? 24 : 12;
       if (G.pickups.filter(p => p.type === 'item').length < 12) spawnItem(G);
     }
-    G.techT -= dt;
-    if (G.techT <= 0) {
-      G.techT = 25;
-      if (G.pickups.filter(p => p.type === 'tech').length < 8) spawnTech(G, pickTechId());
-    }
   }
   /* 精英野怪刷新（tier1 普通野怪；试用期由波次接管，不走常规刷新） */
-  if (!tr.active) G.eliteT -= dt;
-  if (G.eliteT <= 0) {
+  if (!tr.active && G.duelAt == null) G.eliteT -= dt;
+  if (G.duelAt == null && G.eliteT <= 0) {
     G.eliteT = 22;
     const cap = G.zone.phase >= 4 ? 1 : Math.min(4, 1 + G.zone.phase);   // 终圈少刷
     if (G.units.filter(u => u.isElite && u.alive && u.eliteTier === 1).length < cap) spawnElite(pick(ELITE_T1));
   }
   /* 搭档芯片绝版保底（一次性，不违反决赛圈停止补给） */
   G.pityT -= dt;
-  if (G.pityT <= 0 && !G.pityChipDone) {
+  if (G.duelAt == null && G.pityT <= 0 && !G.pityChipDone) {
     G.pityT = 2;
     const pl2 = G.player;
     if ((G.zone.phase >= 2 || G.bossSpawned) && pl2.alive && !pl2.weapon.leg && pl2.weapon.lvl >= 5) {
-      const rp = recipePartner(pl2.weapon.id);
-      if (rp && !chipObtainable(rp.partner)) {
+      const rp = recipePartners(pl2.weapon.id)[0];
+      if (rp && !chipTarget()) {
         G.pityChipDone = true;
         const pos = randPosInZone(G, .5);
         spawnChip(G, rp.partner, 1, pos.x, pos.y);
@@ -1419,18 +1507,18 @@ export function update(dt) {
     }
   }
   /* 职场怪物小 Boss（tier2，更稀有） */
-  if (!tr.active) G.minibossT -= dt;
-  if (G.minibossT <= 0) {
+  if (!tr.active && G.duelAt == null) G.minibossT -= dt;
+  if (G.duelAt == null && G.minibossT <= 0) {
     G.minibossT = 55;
     const cap2 = G.zone.phase >= 2 ? 2 : 1;
     if (G.units.filter(u => u.isElite && u.alive && u.eliteTier === 2).length < cap2) spawnElite(pick(ELITE_T2));
   }
 
-  /* 尸体清扫：只清杂鱼尸体（试用期涓流是唯一无界尸体源，长局防内存/遍历膨胀） */
+  /* 清理持续刷新单位的尸体，保留玩家、同事及老板的战绩引用 */
   G.corpseT = (G.corpseT ?? 2) - dt;
   if (G.corpseT <= 0) {
     G.corpseT = 2;
-    if (G.units.some(u => u.isMob && !u.alive)) G.units = G.units.filter(u => u.alive || !u.isMob);
+    G.units = G.units.filter(u => u.alive || isWorker(u) || u.isBoss);
   }
 
   for (const u of G.units) if (u.alive) updateUnit(u, dt);
@@ -1438,7 +1526,7 @@ export function update(dt) {
   /* 订书机炮台 / 消防警报喷淋装置 / 打印机 */
   for (const tr2 of G.turrets) {
     tr2.life -= dt; tr2.cd -= dt;
-    if (!tr2.owner.alive) continue;
+    if (!tr2.owner.alive || tr2.owner.stunT > 0) continue;
     if (tr2.kind === 'sprinkler') {
       /* 消防警报喷淋装置：持续小范围减速伤害区，敌人扎堆(8+)时额外触发一次全范围定身 */
       if (tr2.cd <= 0) {
@@ -1465,7 +1553,7 @@ export function update(dt) {
       if (tr2.cd <= 0) {
         const t = nearestUnit(tr2.x, tr2.y, 210, o => isFoe(tr2.owner, o));
         if (t) {
-          tr2.cd = .45;
+          tr2.cd = tr2.lv === 3 ? .35 : .45;
           spawnBullet(tr2.owner, Math.atan2(t.y - tr2.y, t.x - tr2.x),
             { x: tr2.x, y: tr2.y - 3, dmg: tr2.dmg || 8,
               spd: 300, range: 230, shape: 'dot', color: '#f2efe6', pierce: 2, _echo: true,
@@ -1520,25 +1608,22 @@ export function update(dt) {
   }
   for (const b of G.burns) b.t += dt;
   G.burns = G.burns.filter(b => b.t < b.life);
-  for (const f of G.fx) f.t += dt;
-  G.fx = G.fx.filter(f => f.t < f.life);
-  for (const p of G.parts) { p.t += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= .92; p.vy *= .92; }
-  G.parts = G.parts.filter(p => p.t < p.life);
-  for (const f of G.floats) { f.t += dt; f.y -= 14 * dt; }
-  G.floats = G.floats.filter(f => f.t < f.life);
+  updateVisuals(dt);
 
   const pl = G.player;
   cam.x = clamp(pl.x - 320, 0, TUNE.world - 640);
   cam.y = clamp(pl.y - 180, 0, TUNE.world - 360);
-  cam.shake = Math.max(0, cam.shake - dt * 18);
 
   endChecks(dt);
-  if (state === 'playing' && G.pendingLevels > 0 && pl.alive && G.winT === undefined && G.endT <= 0) openLevelup();
+  if (state === 'playing' && !G.duelIntro && G.pendingLevels > 0 && pl.alive && G.winT === undefined && G.endT <= 0) openLevelup();
 }
 
 function updateUnit(u, dt) {
-  u.hurtT -= dt; u.invulnT -= dt; u.stunT -= dt;
+  u.hurtT -= dt; u.invulnT -= dt; u.stunT -= dt * (u.isBoss && G.duelAt != null ? 2 : 1);
   u.buffs.spdT -= dt; u.buffs.fireT -= dt; u.buffs.dmgT -= dt;
+  if (u.buffs.spdT <= 0) u.buffs.spdM = 1;
+  if (u.buffs.fireT <= 0) u.buffs.fireM = 1;
+  if (u.buffs.dmgT <= 0) u.buffs.dmgM = 1;
   /* 加班狂暴结束扣血 */
   if (u._overtimeRecoil > 0) {
     u._overtimeRecoil -= dt;
@@ -1551,6 +1636,7 @@ function updateUnit(u, dt) {
   u.dashT -= dt;
   u.empowerT -= dt; u.reportedT -= dt; u.vulnT -= dt;
   u.reviewBoostT -= dt; u.oaSlowT -= dt;
+  if (u.paycheckT > 0) u.paycheckT -= dt;
   if (u.shield > 0) { u.shieldT -= dt; if (u.shieldT <= 0) u.shield = 0; }
   for (const k in u.curses) if (u.curses[k] > 0) u.curses[k] -= dt;
   /* OA审批流公文包：命中后延迟0.8秒引爆叠加伤害（任意单位都可能中招，通用结算） */
@@ -1564,7 +1650,7 @@ function updateUnit(u, dt) {
     if (u.badgeMarkT <= 0 && u.alive && u.badgeMarkOwner) applyDamage(u, wpnDmg(u.badgeMarkOwner) * .5, u.badgeMarkOwner, { quiet: true });
   }
 
-  /* 系统提示：自动补盾（补盾量随品级） */
+  /* 系统提示：自动补盾 */
   if (u.mods.sysPrompt) {
     u.sysT -= dt;
     if (u.sysT <= 0) {
@@ -1575,15 +1661,16 @@ function updateUnit(u, dt) {
       }
     }
   }
+  if (!u.alive) return;
+  if (u.isPlayer) u.activeCd -= dt;
   /* 大模型蒸馏技能自动施放 / 副武器 / 主动技能冷却 */
-  if (u.isPlayer) {
+  if (u.isPlayer && u.stunT <= 0) {
     if (u.distills) updateDistills(u, dt);
     updateSubs(u, dt);
-    u.activeCd -= dt;
     updatePersonaSkills(u, dt);
   }
   /* RAG 知识库炮台 */
-  if (u.mods.rag) {
+  if (u.mods.rag && u.stunT <= 0) {
     u.ragAng += dt * 2.6;
     for (let i = 0; i < u.mods.rag; i++) {
       u.ragCds[i] -= dt;
@@ -1606,7 +1693,7 @@ function updateUnit(u, dt) {
     return;
   }
   /* 职场毒瘤光环 */
-  if (u.mods.auraDmg) {
+  if (u.mods.auraDmg && u.stunT <= 0) {
     u.auraT -= dt;
     if (u.auraT <= 0) {
       u.auraT = .5;
@@ -1621,7 +1708,7 @@ function updateUnit(u, dt) {
 
   /* 圈外伤害（试用期豁免：发育期不设跑毒压力） */
   const z = G.zone;
-  if (!G.trial.active && dist(u.x, u.y, z.cx, z.cy) > z.r) {
+  if (G.mode !== 'endless' && !G.trial.active && dist(u.x, u.y, z.cx, z.cy) > z.r) {
     u.zoneAcc = (u.zoneAcc || 0) + z.dps * dt;
     if (u.zoneAcc >= 1) {
       const d = u.zoneAcc; u.zoneAcc = 0;
@@ -1637,6 +1724,7 @@ function updateUnit(u, dt) {
   }
   if (!u.alive) return;
 
+  if (u.stunT > 0) { u.beamFiring = false; u.dashDur = 0; return; }
   if (u.isBoss) { updateBoss(u, dt); return; }
   if (u.isElite) { updateElite(u, dt); return; }
   if (u.isSummon) { updateSummon(u, dt); return; }
@@ -1662,7 +1750,6 @@ function updateUnit(u, dt) {
       const tgt = nearestUnit(u.x, u.y, rng, o => isFoe(u, o));
       touch.aimTarget = tgt;
       if (tgt) {
-        aimA = Math.atan2(tgt.y - u.y, tgt.x - u.x);
         wantFire = def.kind === 'charge' ? u.weapon.charge < def.chargeT - .01 : true;
       } else {
         wantFire = def.kind === 'charge' && u.weapon.charging;
@@ -1676,7 +1763,6 @@ function updateUnit(u, dt) {
         const tgt = nearestUnit(u.x, u.y, rng, o => isFoe(u, o));
         touch.aimTarget = tgt;
         if (tgt) {
-          aimA = Math.atan2(tgt.y - u.y, tgt.x - u.x);
           wantFire = def.kind === 'charge' ? u.weapon.charge < def.chargeT - .01 : true;
         } else {
           wantFire = def.kind === 'charge' && u.weapon.charging;
@@ -1698,15 +1784,19 @@ function updateUnit(u, dt) {
     const r = botThink(u, dt);
     mvx = r.mvx; mvy = r.mvy; wantFire = r.wantFire; aimA = r.aimA;
   }
+  moveWithCollide(u, mvx, mvy, dt);
+  if (u.isPlayer) {
+    const tx = touch.aimTarget?.x ?? mouse.x + cam.x;
+    const ty = touch.aimTarget?.y ?? mouse.y + cam.y;
+    if (touch.aimTarget || !touch.using) aimA = Math.atan2(ty - (u.y - 4), tx - u.x);
+  }
   /* 诅咒对瞄准的影响 */
   if (u.curses.hallu > 0) aimA += Math.sin(G.t * 11 + u.x * .07) * .28;
   if (u.curses.repeat > 0) aimA = u.repeatAim;
-  moveWithCollide(u, mvx, mvy, dt);
   updateWeapon(u, dt, wantFire, aimA);
 }
 
 function moveWithCollide(u, mx, my, dt) {
-  if (u.stunT > 0) { mx = 0; my = 0; }
   const sp = speedOf(u);
   let vx = mx * sp, vy = my * sp;
   if (u.dashDur > 0) { vx += u.dashVx; vy += u.dashVy; u.dashDur -= dt; }
@@ -1742,10 +1832,10 @@ function botThink(u, dt) {
 
   if (b.decideT <= 0) {
     b.decideT = rand(.25, .45);
-    if (distZone > z.r - 50) {
-      b.state = 'tozone';
+    if (distZone > z.r - Math.min(50, z.r * .25)) {
+      b.state = 'tozone'; b.target = null;
       const a = Math.atan2(z.cy - u.y, z.cx - u.x) + rand(-.4, .4);
-      const d = Math.max(80, distZone - z.r * .45);
+      const d = Math.max(30, distZone - z.r * .45);
       b.wx = u.x + Math.cos(a) * d; b.wy = u.y + Math.sin(a) * d;
     } else {
       const baseAggro = b.pers === 'juan' ? 260 : b.pers === 'norm' ? 190 : 140;
@@ -1782,7 +1872,7 @@ function botThink(u, dt) {
         b.wy = clamp(u.y + Math.sin(a) * 150, z.cy - z.r * .85, z.cy + z.r * .85);
       } else if (tgt && (dogpile || b.pers === 'juan' || provoked || (bd < 85 * 85 && G.t - G.trialOffset >= 30) || z.phase >= 2)) {
         b.state = 'fight'; b.target = tgt;
-        if (!b.strafe || Math.random() < .3) b.strafe = Math.random() < .5 ? 1 : -1;
+        if (!b.strafe || random() < .3) b.strafe = random() < .5 ? 1 : -1;
         const ideal = (wdef(u).range || 200) * .6;
         const ta = Math.atan2(u.y - tgt.y, u.x - tgt.x) + b.strafe * .8;
         b.wx = tgt.x + Math.cos(ta) * ideal;
@@ -1792,18 +1882,13 @@ function botThink(u, dt) {
         let pk = null, pd = 280 * 280;
         if (!u.isHR) {
           for (const p of G.pickups) {
-            if (p.type !== 'chip' && p.type !== 'item' && p.type !== 'tech') continue;
+            if (p.type !== 'chip' && p.type !== 'item') continue;
             if (p.type === 'chip') {
               if (u.weapon.leg) continue;
               const w = u.weapon;
               const useful = (p.id === w.id && w.lvl < 5) || p.lvl > w.lvl ||
                 (w.lvl === 5 && findRecipe(w.id, p.id));
               if (!useful) continue;
-            }
-            if (p.type === 'tech') {
-              const t = TECH[p.id];
-              if (!t.instant && (u.tech[p.id] || 0) >= t.max) continue;
-              if (PLAYER_ONLY_TECH.includes(p.id)) continue;
             }
             const d2 = dist2(u.x, u.y, p.x, p.y);
             if (d2 < pd && dist(p.x, p.y, z.cx, z.cy) < z.r * .95) { pd = d2; pk = p; }
@@ -1812,7 +1897,7 @@ function botThink(u, dt) {
         if (pk) { b.state = 'loot'; b.wx = pk.x; b.wy = pk.y; }
         else if (b.state !== 'wander' || dist2(u.x, u.y, b.wx, b.wy) < 30 * 30) {
           b.state = 'wander';
-          const p = randPosInZone(G, .7);
+          const p = randPosInZone(G, .88);
           b.wx = p.x; b.wy = p.y;
         }
       }
@@ -1842,9 +1927,13 @@ function botThink(u, dt) {
 
 /* ---------- 缩圈（时间轴从试用期结束后起算） ---------- */
 function updateZone(dt) {
-  if (G.trial.active || G.mode === 'endless') return;
+  if (G.trial.active || G.duelAt != null || G.mode === 'endless') return;
   const bt = G.t - G.trialOffset;   // 战斗时间
-  const z = G.zone, phases = G.zonePhases;   // 试用期越长时间轴越前移（割草流清场快）
+  const z = G.zone, phases = G.zonePhases;
+  if (!z.warned && bt >= 15 && z.phase === 0 && phases.length) {
+    z.warned = true;
+    warn('首轮裁员还有 20 秒 · 留意小地图，提前向内转移');
+  }
   if (z.phase < phases.length && bt >= phases[z.phase].at) {
     const p = phases[z.phase];
     z.shrinking = true; z.shrinkT = 0;
@@ -1858,6 +1947,12 @@ function updateZone(dt) {
     warn(COPY.zoneWarnings[Math.min(z.phase, COPY.zoneWarnings.length - 1)]);
     SFX.zone();
     z.phase++;
+    if (z.phase === 1) G.firstZoneWorkers = aliveWorkers();
+    if (G.mode === 'battle') {
+      const pl = G.player;
+      pl.hp = Math.min(maxHp(pl), pl.hp + 20);
+      addFloat(pl.x, pl.y - 36, '裁员补给 · 回复 20 HP', '#7ee08a', 8, 1.25);
+    }
     if (z.phase >= 2) unlockSubSlot();   // 0个月试用期兜底路径：转正路径打不到时靠缩圈进度解锁
     /* 缩圈绩效结算：把成长决策钉在缩圈节拍上，治后期升级断档 */
     if (G.player.alive) {
@@ -1873,6 +1968,40 @@ function updateZone(dt) {
     z.cy = lerp(z.fromCy, z.toCy, t);
     if (t >= 1) z.shrinking = false;
   }
+  const outside = dist2(G.player.x, G.player.y, z.cx, z.cy) > z.r * z.r;
+  if (outside && !z.wasOutside && G.t >= (z.nextAlert || 0)) {
+    SFX.zone();
+    z.nextAlert = G.t + 4;
+  }
+  z.wasOutside = outside;
+}
+
+function clearField() {
+  G.units = G.units.filter(u => isWorker(u) || u.isSummon);
+  G.projs = []; G.burns = []; G.turrets = []; G.parts = []; G.fx = []; G.floats = [];
+  G.activeEvent = null; G.activeEventT = 0; G.hoverChip = null;
+  const pl = G.player;
+  pl.linkedTo = null; pl.linkedT = pl.stunT = pl.reportedT = pl.vulnT = 0;
+  pl.lastAtk = null; pl.zoneAcc = 0;
+  pl.beamFiring = false; pl.dashDur = 0;
+  pl.weapon.charging = false; pl.weapon.charge = 0;
+  for (const key of Object.keys(pl.curses)) pl.curses[key] = 0;
+}
+
+// 最后一名员工晋级后，会议室取代随机的决赛圈。过场不消耗战斗时间或计时增益。
+function enterDuel() {
+  G.duelAt = G.t;
+  G.duelIntro = 2.6;
+  clearField(); clearInput(); bridge.emit('feed-clear');
+  const c = TUNE.world / 2, pl = G.player;
+  Object.assign(G.zone, { cx: c, cy: c, r: 275, dps: 9, shrinking: false, wasOutside: false });
+  G.obstacles = G.obstacles.filter(o => dist(o.x + o.w / 2, o.y, c, c) > 310);
+  G.pickups = [];
+  pl.x = c - 90; pl.y = c; pl.hp = maxHp(pl); pl.aim = 0; pl.standT = 0;
+  for (const u of G.units) if (u !== pl && u.alive) { u.x = pl.x; u.y = pl.y + 28; }
+  cam.x = pl.x - 320; cam.y = pl.y - 180; cam.shake = 0;
+  G.notice = null; G.freezeT = 0;
+  SFX.zone();
 }
 
 /* ---------- Boss：老板 ---------- */
@@ -1885,12 +2014,12 @@ function spawnBoss() {
   const subN = Object.values(pl.subs).reduce((a, s) => a + s.lv, 0);
   const dstN = pl.distills ? Object.keys(pl.distills).length : 0;
   const bt = Math.max(0, G.t - G.trialOffset);
-  const hp = Math.round(900
+  const hp = Math.round((900
     + 600 * Math.min(1, Math.max(bt / TUNE.bossAt, pl.level / 15))
     + 60 * pl.level + 90 * techN + 120 * subN + 150 * dstN
-    + (pl.weapon.leg ? 400 : 0));
-  const b = makeUnit('老板', clamp(z.cx + rand(-100, 100), 60, TUNE.world - 60),
-    clamp(z.cy + rand(-100, 100), 60, TUNE.world - 60),
+    + (pl.weapon.leg ? 400 : 0)) * (G.duelAt != null ? 1.68 : 1));
+  const b = makeUnit('老板', G.duelAt != null ? z.cx + 90 : clamp(z.cx + rand(-100, 100), 60, TUNE.world - 60),
+    G.duelAt != null ? z.cy : clamp(z.cy + rand(-100, 100), 60, TUNE.world - 60),
     { isBoss: true, hp, spd: 55 });
   b.r = 10; b.level = 10; b.spdBase = 55;
   b.bossAI = { pieT: 2.5, burstT: 1.5, summonT: 10, shoutT: 3, touchT: 0,
@@ -1911,12 +2040,12 @@ function spawnHR(x, y) {
 }
 /* ---------- 副武器（办公室兵器，全自动索敌） ---------- */
 function updateSubs(u, dt) {
-  const fr = Math.min(fireRateOf(u), 1.6);   // 副武器统一吃射速但有独立上限
+  const fr = Math.min(fireRateOf(u), 1.6) * (u.builds.auto ? 1.35 : 1);   // 副武器统一吃射速但有独立上限
   for (const id in u.subs) {
     const s = u.subs[id], def = SUBS[id];
     if (id === 'monitor') {
       /* 环绕撞击：显示器回旋盾 */
-      s.ang = (s.ang || 0) + dt * 3;
+      s.ang = (s.ang || 0) + dt * 3 * (u.builds.auto ? 1.35 : 1);
       const n = def.count[s.lv - 1];
       for (let i = 0; i < n; i++) {
         const a = s.ang + i * Math.PI * 2 / n;
@@ -1945,7 +2074,7 @@ function updateSubs(u, dt) {
           applyDamage(t, def.dps[s.lv - 1] * .4 * u.mods.dmg, u, { quiet: true });
           hitAny = true;
         }
-        if (hitAny && Math.random() < .5) addParts(u.x + rand(-20, 20), u.y + rand(-20, 20), '#e8e4d8', 2, 40, .4);
+        if (hitAny && random() < .5) addParts(u.x + rand(-20, 20), u.y + rand(-20, 20), '#e8e4d8', 2, 40, .4);
       }
       continue;
     }
@@ -1971,7 +2100,7 @@ function updateSubs(u, dt) {
       if (nearPlayer(u.x, u.y)) SFX.hit();
     } else if (id === 'stapler') {
       s.t = def.cd;
-      const mine = G.turrets.filter(tr => tr.owner === u);
+      const mine = G.turrets.filter(tr => tr.owner === u && !tr.kind);
       if (mine.length >= def.count[s.lv - 1]) mine[0].life = 0;   // 旧的拆掉
       G.turrets.push({ x: u.x + rand(-12, 12), y: u.y + rand(-12, 12), owner: u, lv: s.lv, cd: .3, life: def.life });
       addFloat(u.x, u.y - 16, '炮台已部署', '#c9c4b4', 6, .6);
@@ -2016,7 +2145,7 @@ function updateSubs(u, dt) {
       const r = 90 * u.mods.range;
       for (const t of G.units) {
         if (!isFoe(u, t) || t.badgeMarkT > 0 || dist2(u.x, u.y, t.x, t.y) > r * r) continue;
-        if (Math.random() < def.markChance[s.lv - 1]) { t.badgeMarkT = 1.5; t.badgeMarkOwner = u; }
+        if (random() < def.markChance[s.lv - 1]) { t.badgeMarkT = 1.5; t.badgeMarkOwner = u; }
       }
     } else if (id === 'fitness_ring') {
       /* 健身环挑战：边跑边在身后布下短暂定身圈 */
@@ -2032,21 +2161,27 @@ function updateSubs(u, dt) {
     } else if (id === 'whiteboard') {
       /* 白板擦盾：周期性生成向前推进的白板（挡弹+撞击伤害） */
       s.t = def.cd;
-      const ang = u.aim || 0;
+      // 副武器早于主武器更新，自动瞄准时用当前目标，避免沿用上一帧的方向。
+      const auto = touch.using || (fireMode === 2 && !mouse.down);
+      const target = auto && nearestUnit(u.x, u.y, 190, o => isFoe(u, o));
+      const ang = target ? Math.atan2(target.y - u.y + 4, target.x - u.x) : u.aim || 0;
       const count = def.count[s.lv - 1];
       for (let i = 0; i < count; i++) {
-        G.projs.push({ owner: u, x: u.x + Math.cos(ang) * 20, y: u.y - 4 + Math.sin(ang) * 20,
-          vx: Math.cos(ang) * 120, vy: Math.sin(ang) * 120, r: 8, dmg: def.dmg[s.lv - 1] * u.mods.dmg,
-          range: 150, dist: 0, shape: 'shield', color: '#e8e4d8', pierce: 99, block: true, life: 1.5 });
+        const side = (i - (count - 1) / 2) * 14;
+        spawnBullet(u, ang, {
+          x: u.x + Math.cos(ang) * 20 - Math.sin(ang) * side,
+          y: u.y - 4 + Math.sin(ang) * 20 + Math.cos(ang) * side,
+          spd: 120, r: 8, dmg: def.dmg[s.lv - 1] * u.mods.dmg,
+          range: 150, exact: true, shape: 'shield', color: '#e8e4d8', pierce: 99, block: true, _echo: true,
+        });
       }
     } else if (id === 'chair') {
-      /* 转椅漂移：向最近敌人冲刺，撞击伤害+击退 */
+      /* 转椅漂移：朝最近敌人方向造成直线击退 */
       const r0 = 250;
       const t = nearestUnit(u.x, u.y, r0, o => isFoe(u, o));
       if (!t) { s.t = .4; continue; }
       s.t = def.cd;
       const ang = Math.atan2(t.y - u.y, t.x - u.x);
-      const spd = def.spd[s.lv - 1];
       addFx({ type: 'slash', x: u.x, y: u.y - 4, ang, r: 50, spread: .6, color: '#c9d4e4', life: .15 });
       /* 沿路径伤害 */
       for (const o of G.units) {
@@ -2064,11 +2199,11 @@ function updateSubs(u, dt) {
       const r = def.radius[s.lv - 1] * u.mods.range;
       G.burns.push({ x: u.x, y: u.y, r, dps: def.dps[s.lv - 1] * u.mods.dmg, slow: .5, life: def.life, t: 0, owner: u, color: '#38d3e8' });
     } else if (id === 'projector') {
-      /* 投影仪光炮：周期性宽光束扫射（穿透+持续伤害） */
+      /* 投影仪光炮：周期性穿透光束 */
       const t = nearestUnit(u.x, u.y, 280, o => isFoe(u, o));
       if (!t) { s.t = .4; continue; }
       s.t = def.cd;
-      const ang = Math.atan2(t.y - u.y, t.x - u.x);
+      const ang = Math.atan2(t.y - u.y + 4, t.x - u.x);
       const w = 6 + s.lv * 2;
       fireBeam(u, ang, 280, w, def.dmg[s.lv - 1] * u.mods.dmg, '#16dbcc');
       if (nearPlayer(u.x, u.y)) SFX.laser();
@@ -2077,16 +2212,14 @@ function updateSubs(u, dt) {
       const t = nearestUnit(u.x, u.y, 200, o => isFoe(u, o));
       if (!t) { s.t = .4; continue; }
       s.t = def.cd;
-      const ang = Math.atan2(t.y - u.y, t.x - u.x);
-      const bounces = s.lv + 1;
-      spawnBullet(u, ang, { shape: 'dot', r: 4, spd: 280, range: 200, color: '#c9d4e4',
-        dmg: def.dmg[s.lv - 1] * u.mods.dmg, pierce: bounces, bounce: bounces, _echo: true });
+      chainZap(u, u.x, u.y - 4, t, s.lv + 1, def.dmg[s.lv - 1] * u.mods.dmg, .85);
     }
   }
 }
 
 /* ---------- 主动技能（Q 键） ---------- */
 export function castActive() {
+  if (state !== 'playing' || G.duelIntro || G.player.stunT > 0) return;
   const pl = G && G.player;
   if (!pl || !pl.alive || !pl.active || state !== 'playing') return;
   if (pl.activeCd > 0) { SFX.deny(); return; }
@@ -2266,21 +2399,25 @@ function spawnLateBots() {
   const months = G.trial.months;
   for (const lb of G.latentBots) {
     let bx = TUNE.world / 2, by = TUNE.world / 2;
-    for (let tries = 0; tries < 30; tries++) {
-      const p = randPosInZone(G, .85);
-      if (dist2(p.x, p.y, G.player.x, G.player.y) > 380 * 380) { bx = p.x; by = p.y; break; }
+    let best = -1;
+    for (let tries = 0; tries < 60; tries++) {
+      const p = randPosInZone(G, .9);
+      let spacing = Infinity;
+      for (const other of G.units) if (other.alive && isWorker(other)) {
+        spacing = Math.min(spacing, dist2(p.x, p.y, other.x, other.y) * (other.isPlayer ? .5 : 1));
+      }
+      if (spacing > best) { best = spacing; bx = p.x; by = p.y; }
+      if (best > 285 ** 2) break;
     }
     const u = makeUnit(lb.name, bx, by, { weaponId: pick(wIds), bot: {
       pers: lb.pers, state: 'wander', wx: bx, wy: by, target: null, decideT: rand(0, .4),
       aimErr: lb.pers === 'juan' ? .07 : lb.pers === 'norm' ? .13 : .2,
       chargeHold: 0, provokedT: 0, strafe: 1,
     } });
-    u.weapon.lvl = clamp(1 + Math.ceil(months * .7), 1, 5);
+    u.weapon.lvl = clamp(1 + Math.min(3, Math.ceil(months * .5)), 1, 5);
     G.units.push(u);
     /* 追赶发育锚定玩家实际收益的 60%：玩家刷得越狠，同事补得越多 */
     gainXp(u, Math.round((G.trialXpEarned || 30 * months) * .6) + randi(0, 20));
-    for (let k = 0; k < Math.floor(months / 2); k++)
-      applyTechPickup(u, pick(Object.keys(TECH).filter(t => !PLAYER_ONLY_TECH.includes(t) && !TECH[t].instant)), rollTier(false));
   }
   G.latentBots = null;
 }
@@ -2365,7 +2502,7 @@ function updateMob(u, dt) {
     }
   }
   u.mobHitT -= dt;
-  if (!u.mobTarget || !u.mobTarget.alive || Math.random() < .008) {
+  if (!u.mobTarget || !u.mobTarget.alive || random() < .008) {
     u.mobTarget = nearestUnit(u.x, u.y, 600, t => isWorker(t) && t.alive && !t.isSummon);
   }
   const t = u.mobTarget;
@@ -2391,7 +2528,7 @@ function spawnSummon(owner, bossType) {
   const e = ELITES[bossType];
   /* 近战型替身（卷王实习生）要冲脸，多给点血 */
   const s = makeUnit(`AI·${e.name}替身`, owner.x + rand(12, 20), owner.y + rand(-8, 8),
-    { hp: bossType === 'intern' ? 100 : 60, spd: 150, shirt: ELITE_SKINS[bossType] || '#d9b3ff' });
+    { friendly: true, hp: bossType === 'intern' ? 100 : 60, spd: 150, shirt: ELITE_SKINS[bossType] || '#d9b3ff' });
   s.isSummon = true; s.summonType = bossType;
   s.allyOwner = owner; s.allyUntil = Infinity;   // 替身不会离职（除非被打报废）
   s.r = 4; s.level = 3;
@@ -2462,6 +2599,8 @@ function bossDistill(boss) {
   const A = boss.bossAI, bb = A.buff;
   const pool = [
     ...Object.keys(pl.skills).map(id => ({ kind: 'skill', id })),
+    ...Object.keys(pl.subs).map(id => ({ kind: 'sub', id })),
+    ...(pl.active ? [{ kind: 'active', id: pl.active.id }] : []),
     ...Object.keys(pl.tech).map(id => ({ kind: 'tech', id })),
   ].filter(p => !A.distilledIds.includes(p.id));   // 同一能力只偷一次
   if (!pool.length) {
@@ -2472,6 +2611,11 @@ function bossDistill(boss) {
   A.distilledIds.push(picked.id);
   /* 能走通用单位系统的直接走（闪避/复活/光环/炮台/护盾都是真的） */
   const EFFECTS = {
+    monitor: () => { boss.shield = 100; boss.shieldT = 30; return '获得 100 盾'; },
+    whiteboard: () => { boss.shield = 120; boss.shieldT = 30; return '获得 120 盾'; },
+    printer: () => { bb.pies += 3; return '环形大饼 +3'; },
+    shredder: () => { boss.mods.auraDmg += 3; return '远离近身光环'; },
+    blink: () => { boss.spdBase *= 1.2; return '追击速度 +20%'; },
     juanwang: () => { bb.dmg *= 1.2; return '弹幕伤害+20%'; },
     moyu_master: () => { boss.spdBase *= 1.15; return '移速+15%'; },
     desk_fengshui: () => { boss.hpBase += 250; boss.hp += 250; return '+250 血'; },
@@ -2494,10 +2638,11 @@ function bossDistill(boss) {
     rag: () => { boss.mods.rag = 2; return '召唤知识库炮台'; },
   };
   const skillDef = SKILLS.find(s => s.id === picked.id);
-  const label = picked.kind === 'skill' ? (skillDef ? skillDef.name : picked.id) : TECH[picked.id].name;
+  const label = (skillDef || TECH[picked.id] || SUBS[picked.id] || ACTIVES[picked.id])?.name || picked.id;
   const fx = EFFECTS[picked.id];
-  const effectDesc = fx ? fx() : (bb.dmg *= 1.08, boss.spdBase *= 1.05, '学了个皮毛');
+  const effectDesc = fx ? fx() : (bb.dmg *= 1.08, boss.spdBase *= 1.05, '伤害 +8% · 移速 +5%');
   A.distilled.push(label);
+  A.lastCopy = { label, effect: picked.id === 'n_plus_one' ? '还要再打倒一次' : effectDesc, at: G.t };
   /* DPS 镜像：不管玩家靠什么系统变强，Boss 弹幕按其综合火力指数加成 30% 级别 */
   const pw = pl.mods.dmg * Math.min(4, pl.mods.fireRate) * (1 + pl.mods.multishot * pl.mods.echoMult * .6);
   bb.dmg = Math.min(3, bb.dmg * (1 + Math.min(.4, .08 * pw)));
@@ -2520,6 +2665,26 @@ function updateBoss(u, dt) {
   moveWithCollide(u, mvx, mvy, dt);
   u.walkT += dt * 6;
 
+  // 盖章点名只在单挑中使用。沿当前移动方向预判，预警后不再追踪。
+  if (G.duelAt != null) {
+    const pl = G.player;
+    A.stampT = (A.stampT ?? 7) - dt;
+    if (A.stampT <= 0) {
+      if (!A.stamp) {
+        const dx = pl.x - (A.lastX ?? pl.x), dy = pl.y - (A.lastY ?? pl.y);
+        const lead = Math.min(.7 / dt, 90 / (Math.hypot(dx, dy) || 1));
+        A.stamp = { x: pl.x + dx * lead, y: pl.y + dy * lead, r: 58, delay: .95 };
+        A.stampT = A.stamp.delay;
+        SFX.alert();
+      } else {
+        const { x, y, r } = A.stamp;
+        A.stamp = null; A.stampT = A.enraged ? 5 : 7;
+        addFx({ type: 'boom', x, y, r, color: '#ff5342', life: .32 });
+        if (dist2(pl.x, pl.y, x, y) <= r * r) applyDamage(pl, 24, u);
+      }
+    }
+    A.lastX = pl.x; A.lastY = pl.y;
+  }
   /* 反向蒸馏：开场 5 秒后第一次，之后每 18 秒（狂暴后上限 +1） */
   A.distillT -= dt;
   if (A.distillT <= 0 && A.distillCount < A.distillCap && G.player.alive) {
@@ -2538,9 +2703,13 @@ function updateBoss(u, dt) {
   }
 
   const r = bb.rate;
+  if (!A.pieWarned && A.pieT <= .75 * r && nearPlayer(u.x, u.y)) {
+    A.pieWarned = true;
+    SFX.alert();
+  }
   A.pieT -= dt * r; A.burstT -= dt * r; A.summonT -= dt; A.shoutT -= dt; A.touchT -= dt;
   if (A.pieT <= 0) {
-    A.pieT = 4;
+    A.pieT = 4; A.pieWarned = false;
     for (let i = 0; i < 12 + bb.pies; i++)
       spawnBullet(u, i / (12 + bb.pies) * Math.PI * 2 + rand(-.05, .05),
         { dmg: 12 * bb.dmg, spd: 135, range: 330 * bb.range, shape: 'pie', r: 4, color: '#ffcf33', pierce: 0 });
@@ -2785,7 +2954,19 @@ function updateElite(u, dt) {
 }
 
 /* ---------- 子弹 ---------- */
+// 返回线段第一次碰到圆的比例。用相对速度同样可以求两枚移动弹体的交点。
+function impactTime(x, y, dx, dy, radius) {
+  const c = x * x + y * y - radius * radius;
+  if (c <= 0) return 0;
+  const a = dx * dx + dy * dy, b = x * dx + y * dy;
+  if (b >= 0 || !a) return Infinity;
+  const det = b * b - a * c;
+  return det < 0 ? Infinity : (-b - Math.sqrt(det)) / a;
+}
 function updateProjs(dt) {
+  const shields = G.projs.filter(p => p.block && !p.dead);
+  for (const p of shields) { p.startX = p.x; p.startY = p.y; }
+  const contacts = [];
   for (const p of G.projs) {
     if (p.dead) continue;
     if (p.homing) {
@@ -2819,56 +3000,76 @@ function updateProjs(dt) {
         }
       }
     }
-    p.x += p.vx * dt; p.y += p.vy * dt;
-    p.dist += p.spd * dt;
-
+    const x = p.x, y = p.y;
+    const step = Math.min(dt, (p.maxDist - p.dist) / p.spd);
+    const dx = p.vx * step, dy = p.vy * step;
+    p.dist += p.spd * step;
+    contacts.length = 0;
+    if (!p.block) for (const shield of shields) {
+      if (!isFoe(shield.owner, p.owner) && p.owner.alive) continue;
+      if (p.owner === shield.owner || p.owner.allyOwner === shield.owner) continue;
+      const at = impactTime(x - shield.startX, y - shield.startY,
+        dx - shield.vx * step, dy - shield.vy * step, p.r + shield.r);
+      if (at <= 1) contacts.push({ at, shield });
+    }
     for (const t of G.units) {
+      const rr = p.r + t.r;
+      if (Math.abs(t.x - x) > rr + Math.abs(dx) || Math.abs(t.y - y) > rr + Math.abs(dy)) continue;
       if (!isFoe(p.owner, t) || p.hit.has(t)) continue;
       if (p.fromBoss && (t.isBoss || t.isHR)) continue;
-      /* 试用期：同事的子弹直接穿过同事 */
       if (G.trial.active && isWorker(p.owner) && isWorker(t)) continue;
-      const rr = p.r + t.r;
-      if (dist2(p.x, p.y, t.x, t.y) < rr * rr) {
-        /* 蒸馏被动「对齐立场·mini」：玩家 25% 概率挡下正面子弹 */
-        if (t.isPlayer && t.distills && t.distills.align && Math.random() < .25) {
-          const rel2 = Math.atan2(p.y - t.y, p.x - t.x);
-          let dd2 = rel2 - t.aim;
-          while (dd2 > Math.PI) dd2 -= Math.PI * 2;
-          while (dd2 < -Math.PI) dd2 += Math.PI * 2;
-          if (Math.abs(dd2) < 1.05) {
-            addParts(p.x, p.y, '#c9d4e4', 3, 40, .3);
-            addFloat(t.x, t.y - 18, '已对齐', '#9aa4b5', 6, .5);
-            if (p.boom) { doBoom(p); break; }
-            p.dead = true; break;
-          }
-        }
-        /* 对齐守卫：正面挡下一切子弹 */
-        if (t.eliteType === 'align') {
-          const rel = Math.atan2(p.y - t.y, p.x - t.x);
-          let dd = rel - t.aim;
-          while (dd > Math.PI) dd -= Math.PI * 2;
-          while (dd < -Math.PI) dd += Math.PI * 2;
-          if (Math.abs(dd) < 1.2) {
-            addParts(p.x, p.y, '#c9d4e4', 3, 40, .3);
-            if (nearPlayer(p.x, p.y) && Math.random() < .35) addFloat(t.x, t.y - 18, '已对齐', '#9aa4b5', 6, .5);
-            if (p.boom) { doBoom(p); break; }
-            p.dead = true; break;
-          }
-        }
-        p.hit.add(t);
-        if (p.boom) { doBoom(p); break; }
-        applyDamage(t, p.dmg, p.owner, { stun: p.stun });
-        if (p.curse) applyCurse(t, p.curse.id, p.curse.dur);
-        /* OA审批流公文包：命中后延迟引爆叠加伤害+减速 */
-        if (p.onHitMark) {
-          t.oaSlowT = p.onHitMark.slowT; t.oaBurstT = p.onHitMark.burstT;
-          t.oaBurstDmg = p.onHitMark.burstDmg; t.oaBurstOwner = p.owner;
-        }
-        if (p.hit.size > p.pierce) { p.dead = true; break; }
+      const at = impactTime(x - t.x, y - t.y, dx, dy, rr);
+      if (at <= 1) contacts.push({ at, t });
+    }
+    if (contacts.length > 1) contacts.sort((a, b) => a.at - b.at);
+    for (const { at, t, shield } of contacts) {
+      p.x = x + dx * at; p.y = y + dy * at;
+      if (shield) {
+        p.dead = true;
+        addParts(p.x, p.y, '#7ac8ff', 4, 45, .2);
+        break;
       }
+      if (!t.alive) continue;
+      /* 蒸馏被动「对齐立场·mini」：玩家 25% 概率挡下正面子弹 */
+      if (t.isPlayer && t.distills && t.distills.align && random() < .25) {
+        const rel2 = Math.atan2(p.y - t.y, p.x - t.x);
+        let dd2 = rel2 - t.aim;
+        while (dd2 > Math.PI) dd2 -= Math.PI * 2;
+        while (dd2 < -Math.PI) dd2 += Math.PI * 2;
+        if (Math.abs(dd2) < 1.05) {
+          addParts(p.x, p.y, '#c9d4e4', 3, 40, .3);
+          addFloat(t.x, t.y - 18, '已对齐', '#9aa4b5', 6, .5);
+          if (p.boom) { doBoom(p); break; }
+          p.dead = true; break;
+        }
+      }
+      /* 对齐守卫：正面挡下一切子弹 */
+      if (t.eliteType === 'align') {
+        const rel = Math.atan2(p.y - t.y, p.x - t.x);
+        let dd = rel - t.aim;
+        while (dd > Math.PI) dd -= Math.PI * 2;
+        while (dd < -Math.PI) dd += Math.PI * 2;
+        if (Math.abs(dd) < 1.2) {
+          addParts(p.x, p.y, '#c9d4e4', 3, 40, .3);
+          if (nearPlayer(p.x, p.y) && random() < .35) addFloat(t.x, t.y - 18, '已对齐', '#9aa4b5', 6, .5);
+          if (p.boom) { doBoom(p); break; }
+          p.dead = true; break;
+        }
+      }
+      p.hit.add(t);
+      if (p.boom) { doBoom(p); break; }
+      applyDamage(t, p.dmg, p.owner, { stun: p.stun });
+      if (p.curse) applyCurse(t, p.curse.id, p.curse.dur);
+      /* OA审批流公文包：命中后延迟引爆叠加伤害+减速 */
+      if (p.onHitMark) {
+        t.oaSlowT = p.onHitMark.slowT; t.oaBurstT = p.onHitMark.burstT;
+        t.oaBurstDmg = p.onHitMark.burstDmg; t.oaBurstOwner = p.owner;
+      }
+      if (p.hit.size > p.pierce) { p.dead = true; break; }
     }
     if (p.dead) continue;
-    if (p.dist >= p.maxDist) {
+    p.x = x + dx; p.y = y + dy;
+    if (p.dist >= p.maxDist - 1e-6) {
       if (p.boom) { doBoom(p); continue; }
       if (p.boomerang && p.boomerang.phase === 0) {
         p.boomerang.phase = 1; p.hit.clear(); p.dist = 0; p.maxDist = Infinity;
@@ -2902,7 +3103,7 @@ function updatePickups(dt) {
     p.bob += dt * 4;
     if ((p.type === 'xp' || p.type === 'heal') && pl.alive) {
       const d2 = dist2(p.x, p.y, pl.x, pl.y);
-      if (d2 < 52 * 52 && (p.type === 'xp' || pl.hp < maxHp(pl))) {
+      if (d2 < (pl.builds.wealth ? 104 : 52) ** 2 && (p.type === 'xp' || pl.hp < maxHp(pl))) {
         const a = Math.atan2(pl.y - p.y, pl.x - p.x);
         p.x += Math.cos(a) * 170 * dt; p.y += Math.sin(a) * 170 * dt;
       }
@@ -2915,15 +3116,6 @@ function updatePickups(dt) {
         if (!u.isPlayer) continue;   // AI 替身样本只有玩家能用
         p.dead = true;
         spawnSummon(u, p.boss);
-        break;
-      }
-      if (p.type === 'tech') {
-        if (u.isHR) continue;
-        const t = TECH[p.id];
-        if (!t.instant && (u.tech[p.id] || 0) >= t.max) continue;
-        if (!u.isPlayer && PLAYER_ONLY_TECH.includes(p.id)) continue;
-        p.dead = true;
-        applyTechPickup(u, p.id, p.tier || 1);
         break;
       }
       if (p.type === 'xp') {
@@ -3005,20 +3197,21 @@ function botChip(u, p) {
 /* ---------- 玩家操作（供 React / 按键调用） ---------- */
 export function playerSwap() {
   const p = G && G.hoverChip, pl = G && G.player;
-  if (!p || !pl || !pl.alive) return;
+  if (state !== 'playing' || !p || p.dead || !pl || !pl.alive) return;
   spawnChip(G, pl.weapon.id, pl.weapon.leg ? 5 : pl.weapon.lvl, pl.x + rand(-6, 6), pl.y + rand(-6, 6));
   pl.weapon = { id: p.id, lvl: p.lvl, leg: null, cd: 0, charge: 0, charging: false, pillarT: 3, droneAng: 0, droneCds: [0, 0, 0, 0] };
-  p.dead = true;
+  p.dead = true; G.hoverChip = null;
+  discoverDex('weapons', p.id);
   addFloat(pl.x, pl.y - 18, `换上 ${WEAPONS[p.id].name} Lv.${p.lvl}`, '#f2efe6', 8, .9);
   SFX.swap();
   bridge.notify();
 }
 export function playerFuse() {
   const p = G && G.hoverChip, pl = G && G.player;
-  if (!p || !pl || !pl.alive || pl.weapon.leg || pl.weapon.lvl < 5) return SFX.deny();
+  if (state !== 'playing' || !p || p.dead || !pl || !pl.alive || pl.weapon.leg || pl.weapon.lvl < 5) return SFX.deny();
   const leg = findRecipe(pl.weapon.id, p.id);
   if (!leg) return SFX.deny();
-  p.dead = true;
+  p.dead = true; G.hoverChip = null;
   pl.weapon.leg = leg;
   pl.weapon.cd = 0;
   discoverDex('legends', leg);
@@ -3032,7 +3225,7 @@ export function playerFuse() {
 }
 export function playerDash() {
   const pl = G && G.player;
-  if (!pl || !pl.alive || !pl.mods.dashCd || pl.dashT > 0) return;
+  if (state !== 'playing' || !pl || !pl.alive || G.duelIntro || pl.stunT > 0 || !pl.mods.dashCd || pl.dashT > 0) return;
   if (pl.curses.overfit > 0) { addFloat(pl.x, pl.y - 16, '陷入局部最优，动不了！', '#ff8f5a', 7, .7); return; }
   let mx = 0, my = 0;
   if (keys.has('KeyW') || keys.has('ArrowUp')) my -= 1;
@@ -3075,9 +3268,8 @@ function earnGold(amount) {
   if (!G) return;
   let m = 1;
   if (G.activeEvent && ['budget_cut', 'leader_check'].includes(G.activeEvent.id)) m *= (G.activeEvent.id === 'budget_cut' ? 1.5 : 1.3);
-  const gain = Math.max(1, Math.round(amount * m));
-  G.goldEarned += gain;
-  G.statsGoldEarned = (G.statsGoldEarned || 0) + gain;
+  G.goldExact += amount * m * (G.rules.goldMul || 1);
+  G.goldEarned = Math.round(G.goldExact);
 }
 
 function unlockAchievement(id) {
@@ -3085,14 +3277,14 @@ function unlockAchievement(id) {
   const got = loadAchievements(); if (got[id]) return false;
   got[id] = Date.now(); saveAchievements(got);
   saveGold(loadGold() + a.reward);
-  if (G) { G.achievementPop = a; addFloat(G.player.x, G.player.y - 28, `成就：${a.name} +${a.reward}金币`, '#ffcf33', 9, 1.6); }
+  if (G) { G.achievementGold += a.reward; G.achievementPop = a; addFloat(G.player.x, G.player.y - 28, `成就：${a.name} +${a.reward}金币`, '#ffcf33', 9, 1.6); }
   return true;
 }
 
 function checkAchievements() {
   if (!G) return;
   const s = loadStats();
-  unlockAchievement('first_game');
+  if (G.result) unlockAchievement('first_game');
   if ((s.kills || 0) >= 50) unlockAchievement('kill_50');
   if ((s.kills || 0) >= 300) unlockAchievement('kill_300');
   if ((s.bossKills || 0) >= 1) unlockAchievement('boss_killer');
@@ -3121,7 +3313,7 @@ function triggerRandomEvent() {
 }
 
 function updateEvents(dt) {
-  if (G.trial.active) return;
+  if (G.trial.active || G.duelAt != null) return;
   if (G.activeEvent) {
     G.activeEventT -= dt;
     if (G.activeEvent.id === 'all_hands') {
@@ -3135,6 +3327,9 @@ function updateEvents(dt) {
 }
 
 /* ---------- 无尽模式波次生成 ---------- */
+export function beginEndlessWave() {
+  if (state === 'playing' && G.mode === 'endless' && !G.endlessWave) G.endlessWaveT = 0;
+}
 function updateEndless(dt) {
   if (G.mode !== 'endless') return;
   const g = G;
@@ -3150,17 +3345,17 @@ function updateEndless(dt) {
     g.endlessWaveT = Math.max(12, 30 - g.endlessWave * 0.5);
     warn(`第 ${g.endlessWave} 波来袭！`);
     SFX.zone();
-    /* 每波奖励金币 */
+    /* 到达本波即记账，倍率和金币栏一致 */
+    const before = g.goldEarned;
     earnGold(5 + g.endlessWave);
-    addFloat(g.player.x, g.player.y - 22, `+${5 + g.endlessWave} 金币`, '#ffcf33', 9, 1.2);
+    addFloat(g.player.x, g.player.y - 22, `到达奖励 +${g.goldEarned - before} 金币`, '#ffcf33', 9, 1.2);
   }
   /* 分批涌入 */
-  if (g.endlessBurstLeft > 0) {
+  g.endlessBatchT = (g.endlessBatchT || 0) - dt;
+  if (g.endlessBurstLeft > 0 && g.endlessBatchT <= 0) {
+    g.endlessBatchT = .45;
     const wc = waveComp(Math.min(7, 1 + Math.floor(g.endlessWave / 2)));
     const types = wc.types;
-    /* 无尽模式高波次时数值倍增 */
-    const hpMul = 1 + g.endlessWave * 0.15;
-    const dmgMul = 1 + g.endlessWave * 0.08;
     for (let i = 0; i < 3 && g.endlessBurstLeft > 0; i++) {
       const id = pick(types);
       const def = MOBS[id];
@@ -3169,88 +3364,76 @@ function updateEndless(dt) {
       const rr = rand(200, 400);
       const mx = clamp(g.player.x + Math.cos(a) * rr, 30, TUNE.world - 30);
       const my = clamp(g.player.y + Math.sin(a) * rr, 30, TUNE.world - 30);
-      spawnMob(id, mx, my, false, g.endlessWave);
-      g.endlessBurstLeft--;
+      if (def.groupSize) spawnMobGroup(id, mx, my, g.endlessWave);
+      else spawnMob(id, mx, my, false, g.endlessWave);
+      g.endlessBurstLeft -= def.groupSize || 1;
     }
   }
 }
 
 
-function submitRunResult(outcome) {
-  if (!G || !G.player) return;
-  const pl = G.player;
-  const run = {
-    mode: G.mode === 'daily' ? 'daily' : (G.mode === 'endless' ? 'endless' : 'classic'),
-    challengeDate: G.dailyChallenge?.challenge_date || null,
-    surviveTime: Math.round(G.t || 0),
-    kills: G.kills || 0,
-    level: pl.level || 1,
-    bossKilled: !!G.bossDead || outcome === 'win',
-    bossKillTime: G.bossDeadAt ? Math.round(G.bossDeadAt) : null,
-    goldEarned: G.goldEarned || 0,
-    weaponIds: [pl.weapon.id].filter(Boolean),
-    legendaryIds: pl.weapon.leg ? [pl.weapon.leg] : [],
-    endlessWave: G.endlessWave || 0,
-    difficulty: G.mode === 'daily' ? 'daily' : 'normal',
-    runHash: `${G.mode || 'classic'}-${Math.round(G.t || 0)}-${G.kills || 0}-${pl.level || 1}-${pl.weapon.id || ''}-${pl.weapon.leg || ''}`,
+function settle(outcome) {
+  const game = G;
+  if (game.result) return;
+  const pl = game.player, win = outcome === 'win';
+  const mode = game.mode === 'battle' ? 'classic' : game.mode;
+  if (win) { game.playerRank = 1; earnGold(15); }
+  if (mode === 'daily' && win) game.dailyGold = claimDailyReward(game.dailyChallenge);
+  const run = game.result = {
+    outcome, mode, rank: game.playerRank, eliminated: { ...game.eliminated },
+    challengeDate: game.dailyChallenge?.challenge_date || null,
+    surviveTime: Math.round(game.t), trialMonths: game.trial.months,
+    combatTime: Math.round(Math.max(0, game.t - game.trialOffset)),
+    duelTime: game.duelAt == null ? null : Math.round(game.t - game.duelAt),
+    builds: Object.keys(pl.builds), kills: game.kills, level: pl.level, bossKilled: !!game.bossByPlayer,
+    bossKillTime: game.bossByPlayer ? Math.round(game.bossDeadAt) : null,
+    goldEarned: game.goldEarned, dailyGold: game.dailyGold,
+    weaponIds: [pl.weapon.id], legendaryIds: pl.weapon.leg ? [pl.weapon.leg] : [],
+    endlessWave: game.endlessWave, difficulty: mode === 'daily' ? 'daily' : 'normal',
+    runHash: globalThis.crypto?.randomUUID?.() || `run-${Date.now()}-${Math.random()}`,
   };
+  if (mode === 'endless') {
+    game.newEndlessBest = saveEndlessBest(game.endlessWave);
+    setStatMax('bestEndless', game.endlessWave);
+  } else if (mode === 'classic' && run.rank) {
+    game.newBest = saveBest(run.rank, run.kills, win);
+    if (game.newBest) SFX.levelup();
+  }
+  saveGold(loadGold() + run.goldEarned + run.dailyGold);
+  addStat('goldEarned', run.goldEarned + run.dailyGold);
+  setStatMax('bestLevel', pl.level);
+  checkAchievements();
+  run.achievementGold = game.achievementGold;
+  run.totalGold = game.totalGold = loadGold();
   touchLocalSave();
-  submitScore(run).then(r => { G.onlineScore = r; bridge.notify(); }).catch(() => {});
+  setState(outcome);
+  submitScore(run).then(r => { game.onlineScore = r; if (G === game) bridge.notify(); });
   uploadCloudSave().catch(() => {});
 }
 
-/* ---------- 终局判定 ---------- */
 function endChecks(dt) {
   if (G.endT > 0) {
     G.endT -= dt;
-    if (G.endT <= 0) {
-      if (G.mode === 'endless') {
-        G.newEndlessBest = saveEndlessBest(G.endlessWave);
-        const gold = G.goldEarned;
-        saveGold(loadGold() + gold);
-        G.totalGold = loadGold();
-        setStatMax('bestEndless', G.endlessWave);
-        addStat('goldEarned', gold);
-        setStatMax('bestLevel', G.player.level);
-        checkAchievements();
-        submitRunResult('dead');
-      } else {
-        G.newBest = saveBest(G.playerRank, G.kills);
-        if (G.newBest) SFX.levelup();
-        saveGold(loadGold() + (G.goldEarned || 0));
-        addStat('goldEarned', G.goldEarned || 0);
-        setStatMax('bestLevel', G.player.level);
-        checkAchievements();
-        submitRunResult('dead');
-      }
-      setState('dead');
-    }
+    if (G.endT <= 0) settle('dead');
     return;
   }
-  if (!G.player.alive) return;
-  if (G.mode === 'endless') return;  /* 无尽模式没有胜利条件 */
-  /* Boss 双门槛：战斗时间 420s 或场上只剩 3 个牛马——v4.1 拉长普通局节奏 */
-  if (!G.bossSpawned && !G.trial.active && (G.t - G.trialOffset >= 420 || aliveWorkers() <= 3)) spawnBoss();
-  if (G.winT === undefined && aliveWorkers() === 1 && G.bossSpawned && G.bossDead) {
+  if (!G.player.alive || G.mode === 'endless' || G.trial.active) return;
+  if (!G.bossSpawned && G.duelAt == null) {
+    if (G.mode === 'battle' && aliveWorkers() === 1) enterDuel();
+    if (G.mode === 'daily' && (G.t >= (G.rules.bossTime || TUNE.bossAt) || aliveWorkers() <= 3)) spawnBoss();
+  }
+  if (G.winT === undefined && aliveWorkers() === 1 && G.bossDead) {
     G.winT = 1.2;
     G.winLine = pick(COPY.winLines);
     G.pendingLevels = 0;
   }
   if (G.winT !== undefined) {
     G.winT -= dt;
-    if (G.winT <= 0) {
-      G.newBest = saveBest(1, G.kills);
-      saveGold(loadGold() + (G.goldEarned || 0));
-      addStat('goldEarned', G.goldEarned || 0);
-      setStatMax('bestLevel', G.player.level);
-      checkAchievements();
-      submitRunResult('win');
-      setState('win');
-    }
+    if (G.winT <= 0) settle('win');
   }
 }
 
-/* ---------- 升级三选一（混合卡池：白卡技能 / 蓝卡副武器 / 紫卡主动 / 金卡精修） ---------- */
+/* ---------- 晋升审批单与转正奖励 ---------- */
 let levelChoices = [];
 export const getLevelChoices = () => levelChoices;
 /* ---------- 槽位容量修复：里程碑事件解锁副武器第4槽 ----------
@@ -3261,25 +3444,42 @@ function unlockSubSlot() {
   const pl = G.player;
   if (!pl || !pl.alive || pl.subSlotCount >= 4) return;   // 幂等：已解锁则不重复触发
   pl.subSlotCount = 4;
-  warn('🎁 入职大礼包：副武器槽 +1，可以从没装备过的兵器里选一件了');
-  const unowned = Object.keys(SUBS).filter(id => !pl.subs[id]);
-  if (!unowned.length) return;   // 极端情况：已拥有全部副武器，无需额外弹窗
-  levelChoices = shuffle(unowned).slice(0, 3).map(id => {
+  warn('晋升奖励 · 自动副武器增加至 4 个槽位');
+  if (draftWelcomeGift(pl)) G.pendingLevels++;
+}
+function draftWelcomeGift(pl) {
+  const unowned = Object.keys(SUBS).filter(id => !pl.subs[id] && isLiveDraftable(SUBS[id], pl));
+  if (!unowned.length) return false;   // 极端情况：已拥有全部副武器，无需额外弹窗
+  // 同一批奖励始终有两件二级装备，另一个位置预览具体的蒸馏能力。
+  const options = Object.keys(DISTILLS).filter(id => !pl.distills?.[id]);
+  levelChoices = shuffle(unowned).slice(0, options.length ? 2 : 3).map(id => {
     const def = SUBS[id];
-    return { kind: 'sub', id, name: `入职大礼包：${def.name}`, eff: def.eff[0], tag: def.tag, w: 1 };
+    return { kind: 'sub', gift: true, id, name: def.name + ' Lv.2', eff: def.gift, tag: def.tag };
   });
-  G.pendingLevels = 1;
+  if (options.length) {
+    const id = pick(options), d = DISTILLS[id];
+    levelChoices.push({ kind: 'distill', gift: true, id, name: d.name, eff: d.desc, tag: '学自' + d.src + '，不占装备槽' });
+  }
   setState('levelup');
+  return true;
 }
 function buildDraftPool(pl) {
   const cards = [];
   for (const s of SKILLS) {
+    if (!isLiveDraftable(s, pl)) continue;
     if ((pl.skills[s.id] || 0) < s.max && (!s.valid || s.valid(pl)))
       cards.push({ kind: 'skill', id: s.id, ref: s, name: s.name, eff: s.eff, tag: s.tag, max: s.max, w: 1 });
+  }
+  if (pl.level >= 4) {
+    for (const [id, def] of Object.entries(TECH)) {
+      if (def.instant || (pl.tech[id] || 0) >= def.max) continue;
+      cards.push({ kind: 'tech', id, name: def.name, eff: def.desc, max: def.max, tag: def.tag, w: .65 });
+    }
   }
   const ownedSubs = Object.keys(pl.subs);
   for (const id in SUBS) {
     const def = SUBS[id], cur = pl.subs[id];
+    if (!isLiveDraftable(def, pl) && !cur) continue; // 已误持有的人设副武仍允许升级，新获取一律拦截
     /* 决赛圈近战新卡打折（远程对枪环境近战难成型） */
     const meleeLate = ['keyboard', 'monitor', 'shredder'].includes(id) && G.zone.phase >= 2 ? .5 : 1;
     if (cur) {
@@ -3290,12 +3490,15 @@ function buildDraftPool(pl) {
     }
   }
   if (!pl.active) {
-    for (const id in ACTIVES)
+    for (const id in ACTIVES) {
+      if (!isLiveDraftable(ACTIVES[id], pl)) continue;
       cards.push({ kind: 'active', id, name: `主动技能：${ACTIVES[id].name}`, eff: ACTIVES[id].eff[0], tag: ACTIVES[id].tag, w: .7 });
+    }
   } else if (pl.active.lv < 3) {
     const d = ACTIVES[pl.active.id];
-    cards.push({ kind: 'active', id: pl.active.id, name: `${d.name} Lv.${pl.active.lv + 1}`, eff: d.eff[pl.active.lv], tag: d.tag, w: 1.3 });
+    if (d) cards.push({ kind: 'active', id: pl.active.id, name: `${d.name} Lv.${pl.active.lv + 1}`, eff: d.eff[pl.active.lv], tag: d.tag, w: 1.3 });
   }
+  for (const c of cards) if (pl.builds[buildKey(c.id)] && hasAbility(pl, c.id)) c.w *= 2;
   return cards;
 }
 function openLevelup() {
@@ -3303,19 +3506,34 @@ function openLevelup() {
   const cards = buildDraftPool(pl);
   /* 加权无放回抽 3 张 */
   const picked = [];
+  if (!pl.firstDraftDone) {
+    const close = ['keyboard', 'monitor', 'shredder', 'whiteboard'];
+    const ranged = ['stapler', 'laserpen', 'printer', 'phone'];
+    const ids = ['shotgun', 'lob', 'chain', 'drone'].includes(wdef(pl).kind) ? ranged : close;
+    const gear = cards.filter(c => c.kind === 'sub' && ids.includes(c.id));
+    if (gear.length) picked.push(cards.splice(cards.indexOf(pick(gear)), 1)[0]);
+  }
+  // 让玩家能主动凑组合，仍然保留其他路线。已有卡升阶不算新能力。
+  if (pl.firstDraftDone && (!Object.keys(pl.builds).length || random() < .3)) {
+    const links = cards.filter(c => {
+      const key = buildKey(c.id);
+      return key && !pl.builds[key] && !hasAbility(pl, c.id) && buildProgress(pl, key) === 1;
+    });
+    if (links.length) picked.push(cards.splice(cards.indexOf(pick(links)), 1)[0]);
+  }
   while (picked.length < (G.extraCard ? 4 : 3) && cards.length) {
     const total = cards.reduce((a, c) => a + c.w, 0);
-    let r = Math.random() * total;
+    let r = random() * total;
     let idx = 0;
     for (; idx < cards.length; idx++) { r -= cards[idx].w; if (r <= 0) break; }
     picked.push(cards.splice(Math.min(idx, cards.length - 1), 1)[0]);
   }
   /* 软保底：连续 3 次三选一没出蓝/紫卡，则强制塞一张（构筑不再全靠脸） */
-  const hasGear = picked.some(c => c.kind !== 'skill');
+  const hasGear = picked.some(c => c.kind === 'sub' || c.kind === 'active');
   if (!hasGear) {
     G.dryDrafts = (G.dryDrafts || 0) + 1;
     if (G.dryDrafts >= 3) {
-      const gear = cards.filter(c => c.kind !== 'skill').sort((a, b) => b.w - a.w)[0];
+      const gear = cards.filter(c => c.kind === 'sub' || c.kind === 'active').sort((a, b) => b.w - a.w)[0];
       if (gear && picked.length) { picked[picked.length - 1] = gear; G.dryDrafts = 0; }
     }
   } else G.dryDrafts = 0;
@@ -3323,7 +3541,7 @@ function openLevelup() {
   while (picked.length < choiceCount) picked.push({ kind: 'skill', id: '_coffee' + picked.length, name: '茶水间补给', eff: '回复 40 HP',
     tag: '没什么可学的了，喝口咖啡接着卷。', ref: null, w: 1 });
   /* 10% 概率金色「精修版」（仅普通技能卡） */
-  levelChoices = picked.map(c => ({ ...c, rare: c.kind === 'skill' && !!c.ref && Math.random() < .1 }));
+  levelChoices = picked.map(c => ({ ...c, rare: c.kind === 'skill' && !!c.ref && c.max - (pl.skills[c.id] || 0) >= 2 && random() < .1 }));
   setState('levelup');
 }
 /* 简历刷新卡：三选一免费重抽 */
@@ -3331,20 +3549,26 @@ export function rerollLevelup() {
   if (state !== 'levelup' || !G || !(G.rerollCredits > 0)) return;
   G.rerollCredits--;
   SFX.swap();
-  openLevelup();
+  if (levelChoices[0]?.gift) draftWelcomeGift(G.player);
+  else openLevelup();
 }
 export function pickLevelChoice(i) {
   const s = levelChoices[i];
   if (!s || state !== 'levelup') return;
   const pl = G.player;
+  if (!s.gift) pl.firstDraftDone = true;
   if (s.kind === 'sub') {
     if (pl.subs[s.id]) pl.subs[s.id].lv++;
-    else pl.subs[s.id] = { lv: 1, t: 0, ang: rand(0, 6) };
+    else pl.subs[s.id] = { lv: s.gift ? 2 : 1, t: 0, ang: rand(0, 6) };
     addFloat(pl.x, pl.y - 22, `装备：${SUBS[s.id].name}`, '#6aa3ff', 8, 1);
   } else if (s.kind === 'active') {
     if (pl.active && pl.active.id === s.id) pl.active.lv++;
     else { pl.active = { id: s.id, lv: 1 }; pl.activeCd = 1; }
-    addFloat(pl.x, pl.y - 22, `主动技能：${ACTIVES[s.id].name}${IS_TOUCH ? '（点右下技能按钮）' : '（按 Q）'}`, '#b665ff', 8, 1.2);
+    addFloat(pl.x, pl.y - 22, `主动技能：${ACTIVES[s.id].name}${touch.using ? '（点右下技能按钮）' : '（按 Q）'}`, '#b665ff', 8, 1.2);
+  } else if (s.kind === 'tech') {
+    applyTechPickup(pl, s.id);
+  } else if (s.kind === 'distill') {
+    grantDistill(pl, s.id);
   } else if (s.ref) {
     applySkill(pl, s.ref);
     if (s.rare && (pl.skills[s.id] || 0) < s.ref.max) {
@@ -3353,6 +3577,13 @@ export function pickLevelChoice(i) {
       SFX.fuse();
     }
   } else pl.hp = Math.min(maxHp(pl), pl.hp + 40);
+  const key = buildKey(s.id);
+  if (key && !pl.builds[key] && buildProgress(pl, key) >= 2) {
+    pl.builds[key] = true;
+    warn('组合生效 · ' + BUILDS[key].name + ' · ' + BUILDS[key].effect);
+    addFloat(pl.x, pl.y - 36, BUILDS[key].name, '#ffcf33', 10, 1.5);
+    SFX.fuse();
+  }
   G.pendingLevels--;
   SFX.pickup();
   checkEvolutions(pl);
@@ -3364,6 +3595,8 @@ function checkEvolutions(pl) {
   pl.evolved = pl.evolved || {};
   for (const e of EVOLUTIONS) {
     if (pl.evolved[e.id]) continue;
+    /* v0.4：人设觉醒随 persona 内容一并下架，避免残留构筑误触发 */
+    if (!isLiveDraftable(e, pl)) continue;
     if ((pl.skills[e.needSkillId] || 0) < e.needSkillLv) continue;
     let hasPartner = false;
     if (e.needPartnerType === 'skill') hasPartner = (pl.skills[e.needPartnerId] || 0) >= (e.needPartnerLv || 1);
@@ -3383,49 +3616,43 @@ function checkEvolutions(pl) {
 }
 
 /* ---------- 状态机 / 全局操作 ---------- */
-export function startGame(mode) {
-  initAudio();
-  BGM.init();
-  cancelPendingSfx();
+export function startGame(mode = 'battle', config = {}) {
+  initAudio(); BGM.init(); cancelPendingSfx();
   bridge.emit('feed-clear');
-  const gm = mode || (typeof localStorage !== 'undefined' && localStorage.getItem('niuma_mode')) || 'battle';
-  const upgrades = computeUpgrades(loadShopUpgrades());
-  if (gm === 'endless') {
-    G = newGame(6, 'endless');   /* 6 个月试用期作为热身，之后无尽波 */
-    G.trial.active = false; G.trialOffset = 0;  /* 直接到无尽模式 */
-    setState('playing');
-    warn('无尽模式：没有缩圈，没有终点，活到最后一波！');
-    applyShopUpgrades(upgrades);
-    discoverDex('weapons', G.player.weapon.id);
-    return;
-  }
+  const gm = ['daily', 'endless'].includes(mode) ? mode : 'battle';
+  let dc = null, months = 0;
   if (gm === 'daily') {
-    let dc = null;
-    try { dc = JSON.parse(localStorage.getItem('niuma_daily_challenge') || 'null'); } catch (e) { dc = null; }
-    G = newGame(0, 'daily');
-    G.dailyChallenge = dc;
-    G.trial.active = false; G.trialOffset = 0;
-    const pool = dc?.rules?.weaponPool;
-    if (Array.isArray(pool) && pool.length) {
-      const legal = pool.filter(id => MAIN_WEAPON_IDS.includes(id));
-      if (legal.length) { G.player.weapon.id = pick(legal); G.player.weapon.lvl = 1; }
+    dc = config.challenge;
+    if (!dc) {
+      try { dc = JSON.parse(localStorage.getItem('niuma_daily_challenge')); } catch {}
+      if (dc?.challenge_date !== todayKey()) dc = defaultDailyChallenge();
     }
-    setState('playing');
-    warn(`每日挑战：${dc?.title || '今日挑战'}。规则固定，结算上传今日榜。`);
-    applyShopUpgrades(upgrades);
-    discoverDex('weapons', G.player.weapon.id);
-    return;
+  } else if (gm === 'battle') {
+    let trial = config.months;
+    try { trial ??= localStorage.getItem('niuma_trial'); } catch {}
+    months = clamp(Math.trunc(Number(trial ?? 1)), 0, 6);
+    if (!Number.isFinite(months)) months = 1;
   }
-  let months = 3;
-  try { months = parseInt(localStorage.getItem('niuma_trial') ?? '3', 10); } catch (e) { /* ignore */ }
-  months = clamp(isNaN(months) ? 3 : months, 0, 6);
-  G = newGame(months, 'battle');
-  setState('playing');
-  warn(months > 0
-    ? `HR：签到成功。试用期 ${months} 个月，期间同事互不伤害，先把琐事清了。`
-    : 'HR：签到成功，欢迎参加本季度大逃杀。');
-  applyShopUpgrades(upgrades);
+  rules = dc?.rules?.modifiers || {};
+  ({ random, rand, randi, pick, shuffle } = randomStream(dc?.seed ?? dc?.challenge_date));
+  G = newGame(months, gm);
+  G.dailyChallenge = dc;
+  G.config = { months, challenge: dc };
+  if (dc) {
+    const pool = dc.rules?.weaponPool;
+    const legal = Array.isArray(pool) ? pool.filter(id => MAIN_WEAPON_IDS.includes(id)) : [];
+    if (legal.length) G.player.weapon.id = pick(legal);
+  } else applyShopUpgrades(computeUpgrades(loadShopUpgrades()));
+  offerChip(G, true);
   discoverDex('weapons', G.player.weapon.id);
+  cam.shake = 0; cam.x = G.player.x - 320; cam.y = G.player.y - 180;
+  setState('playing');
+  if (dc) warn(`每日挑战 · ${dc.title} · 永久加成已停用`);
+  else if (gm === 'endless') warn('无尽加班 · 5 秒后第一波来袭');
+  else if (!months) warn('直接正赛 · 先成为最后一名员工，再挑战老板');
+}
+export function restartGame() {
+  if (G) startGame(G.mode, G.config);
 }
 
 /* 应用商城永久升级到当前游戏状态 */
@@ -3462,14 +3689,15 @@ function applyShopUpgrades(up) {
 }
 export function backToMenu() { setState('menu'); }
 export function togglePause() {
-  if (state === 'playing') setState('paused');
+  if (state === 'playing' && !G.endT && G.winT === undefined) setState('paused');
   else if (state === 'paused') setState('playing');
 }
 
 export function handleKey(code) {
   if (code === 'KeyM') { bridge.emit('mute-toggle'); return; }
   if (state === 'playing') {
-    if (code === 'KeyE') playerSwap();
+    if (code === 'Enter') beginEndlessWave();
+    else if (code === 'KeyE') playerSwap();
     else if (code === 'KeyF') playerFuse();
     else if (code === 'KeyQ') castActive();
     else if (code === 'KeyT') cycleFireMode();
@@ -3483,21 +3711,28 @@ export function handleKey(code) {
     else if (code === 'Digit3') pickLevelChoice(2);
     else if (code === 'Digit4') pickLevelChoice(3);
   } else if (state === 'menu' || state === 'dead' || state === 'win') {
-    if (code === 'Enter' && Date.now() - loadedAt > 500) startGame();
+    if (code === 'Enter' && Date.now() - loadedAt > 500 && !document.querySelector('.modal-back, .overlay .overlay')) {
+      if (state === 'menu') startGame('battle', { months: 1 }); else restartGame();
+    }
   }
 }
 handlers.onKeyPress = handleKey;
 handlers.getState = getState;
+if (typeof window !== 'undefined') window.addEventListener('niuma-save-restored', () => {
+  fireMode = clamp(Number(localStorage.getItem('niuma_firemode')) || 0, 0, 2);
+  bridge.notify();
+});
+handlers.onBlur = () => { if (state === 'playing') togglePause(); };
 
 /* ---------- 历史最佳战绩 ---------- */
 export function loadBest() {
   try { return JSON.parse(localStorage.getItem('niuma_best') || 'null'); } catch (e) { return null; }
 }
-function saveBest(rank, kills) {
+function saveBest(rank, kills, win) {
   try {
     const b = loadBest();
-    if (!b || rank < b.rank || (rank === b.rank && kills > b.kills)) {
-      localStorage.setItem('niuma_best', JSON.stringify({ rank, kills }));
+    if (!b || (win && !b.win) || (win === !!b.win && (rank < b.rank || (rank === b.rank && kills > b.kills)))) {
+      localStorage.setItem('niuma_best', JSON.stringify({ rank, kills, win }));
       return !!b;   // 首局不算破纪录
     }
   } catch (e) { /* 无痕模式等 */ }
@@ -3505,7 +3740,7 @@ function saveBest(rank, kills) {
 }
 
 /* ---------- 开发调试钩子 ---------- */
-if (typeof window !== 'undefined') {
+if (typeof window !== 'undefined' && (import.meta.env?.DEV || import.meta.env?.MODE === 'playtest')) {
   window.__niuma = {
     getG, getState, update, startGame, backToMenu, togglePause, pickLevelChoice,
     cycleFireMode, getFireMode, castActive, loadGold, loadEndlessBest,

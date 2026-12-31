@@ -125,3 +125,12 @@ values (
   100
 )
 on conflict (challenge_date) do nothing;
+
+-- 0.5.0 追加结算明细，保留旧记录和原列。
+alter table public.leaderboard_scores add column if not exists run_result jsonb;
+
+-- 0.5.0 使用独立对局编号，离线重试时同局只入榜一次。保留历史版本的同分记录。
+create unique index if not exists idx_scores_run_050
+  on public.leaderboard_scores(player_id, run_hash) where client_version = '0.5.0';
+create unique index if not exists idx_scores_run_060
+  on public.leaderboard_scores(player_id, run_hash) where client_version = '0.6.0';
